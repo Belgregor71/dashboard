@@ -518,8 +518,14 @@ body[data-holiday] .photo::after {
      This is the ONE element allowed under --t-rail; it earns it because it
      carries its own ground (~6.7:1, clear of AA-normal's 4.5), not because the
      floor has stopped mattering anywhere else. 24px on 6/14 padding, weight 400,
-     a quieter border and an 8px dot: 38px of pill against the old 54. */
-  gap: 8px;
+     a quieter border and an 8px dot: 38px of pill against the old 54.
+
+     ⚠ THE DOT CAME BACK UP, 2026-12-05 — AND THE PILL DID NOT. The 11-24
+     critique: an 8px dot is the meaning riding on a speck, and the dot is the
+     one part this pill still asks to be seen from across the room. 16px sits
+     inside the 24px line box, so the pill is still 38px tall: the FYI stays an
+     FYI, only its signal grows. */
+  gap: 10px;
   padding: 6px 14px;
   border: 1px solid color-mix(in oklch, var(--error) 30%, transparent);
   font-size: var(--t-fyi);
@@ -537,8 +543,8 @@ body[data-holiday] .photo::after {
    grounds that a wall reporting lateness teaches the room to ignore it). */
 .fault__dot {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--error);
 }
@@ -1504,6 +1510,27 @@ body[data-holiday] .photo::after {
      cell was 11.5px shorter and its centred stack sat ~6px low. */
   min-height: 1.24em;
 }
+
+/* features.v3WeekQuiet — the house's answer over a row with no icons. The body
+   takes the height under the title and centres the pair in it, so the said line
+   sits where the eye lands and the row ends well above the bottom-right corner
+   clock (~919px) instead of a strip floating over an empty lower half. */
+.subject__weekbody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--gutter) * 3);
+}
+.subject__weekline {
+  margin: 0;
+  color: var(--ink);
+  text-shadow: var(--ink-shadow);
+}
+.subject--forecast[data-quiet] .subject__week { flex: 0 0 auto; }
+.subject--forecast[data-quiet] .subject__day { justify-content: flex-start; }
+.subject__dayrain[data-wet] { color: var(--ink); }
 
 /* ── The month ahead ────────────────────────────────────────────────────────
    Groups stacked, each a heading over its rows. Scrolls for the same reason the

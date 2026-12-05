@@ -340,7 +340,7 @@ bound to the night grade. Numbers and states only, never an editorial sentence.
 ### Pills (fault, timer)
 - **Style:** Sunk Dark at 92% as its own ground, pill radius, Roboto Flex uppercase at 0.06em,
   Dimmed Ink, one line with ellipsis.
-- **Fault:** 24px, 6px 14px padding, a 1px border of Fault at 30%, and an 8px Fault dot that
+- **Fault:** 24px, 6px 14px padding, a 1px border of Fault at 30%, and a 16px Fault dot that
   reads before the words do. Top-left. Only `error` level reaches it. Hidden at depth 3.
 - **Timer:** the same idiom at the 32px label size with 8px 20px padding. While ringing (at
   most 90 s) its border takes House-Light Amber at 70% and it pulses between full and 0.75

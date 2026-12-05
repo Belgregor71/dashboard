@@ -393,7 +393,10 @@ test.describe("the fault pill", () => {
       const said = getComputedStyle(document.getElementById("glance-said"));
       const s = getComputedStyle(label);
       const box = document.getElementById("fault").getBoundingClientRect();
+      const dot = document.querySelector("#fault .fault__dot").getBoundingClientRect();
       return {
+        dotW: Math.round(dot.width),
+        dotH: Math.round(dot.height),
         family: s.fontFamily,
         size: s.fontSize,
         transform: s.textTransform,
@@ -417,6 +420,11 @@ test.describe("the fault pill", () => {
     // One line, and small. 24px of text plus 6px padding either side plus the
     // hairline is 38; the old pill was 54, so this also fails if it grows back.
     expect(type.height).toBeLessThan(46);
+    // The dot is the part read from across the room (critique 2026-11-24): it
+    // grew to 16 while the pill above stayed under 46. Measured, not computed
+    // style, so a dot squeezed by flex or hidden reads as the defect it is.
+    expect(type.dotW).toBeGreaterThanOrEqual(16);
+    expect(type.dotH).toBeGreaterThanOrEqual(16);
   });
 
   test("a healthy house shows no pill at all", async ({ page }) => {
