@@ -40,6 +40,9 @@
      mat, and the photograph must not show the field through a contain gap. */
   background: var(--surface);
 }
+/* features.v3FieldSky: no photograph yet, so nothing for a contain gap to
+   leak — let the living field (uncovered by main.js) be the wall. */
+:root[data-journey="1"][data-field-sky="1"] .journey { background: transparent; }
 
 /* ── The photograph ─────────────────────────────────────────────────────── */
 :root[data-journey="1"] .journey__frame {

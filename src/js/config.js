@@ -2129,6 +2129,10 @@ window.CONFIG = {
     // photograph dimmed to near-black (faces were still recognisable under ten
     // rows of status). Depth 1 keeps its photograph. Off: as before.
     v3SubjectField: true,
+    // Depth 0 with NO photograph yet (Immich unreachable at boot): the field
+    // draws at the spread's exposure, so the wall reads as resting sky, not
+    // "off" (critique 2026-11-24). Drops back the moment a photo lands. Off: as before.
+    v3FieldSky: false,
     // The hour at weight 300, not 200, while the Memory Journey's photograph is
     // behind it at depth 0 (hairline strokes over a textured photo). Off: 200.
     v3HourWeight: true,

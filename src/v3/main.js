@@ -135,8 +135,9 @@ function applySubstratePause() {
    exactly as it was and the behaviour is identical. */
 const archiveCovers = () =>
   document.documentElement.dataset.archive === "1" &&
-  // The Memory Journey is opaque whatever the mat says, so the field pauses.
-  (!flag("v3FieldMat") || document.documentElement.dataset.journey === "1");
+  // The Memory Journey is opaque whatever the mat says, so the field pauses —
+  // unless it has no photograph yet (v3FieldSky): then it is transparent.
+  (!flag("v3FieldMat") || (document.documentElement.dataset.journey === "1" && !fieldSky()));
 
 /* How hard the field darkens itself under the words. The geometry is in gl.js.
 
@@ -163,9 +164,22 @@ const INK_GUARD = 0.70;
    A gain, so night stays night. Applied before the ink guard (gl.js), and the
    contrast sweep's `2-spread` surface measures it. Flag off: always 1. */
 const SPREAD_EXPOSURE = 2.2;
+/* features.v3FieldSky: depth 0 with no photograph yet (Immich unreachable at
+   boot) showed the journey's opaque --surface over a PAUSED field — a flat
+   near-black wall that read as "off". With the flag the journey goes
+   transparent, the field is uncovered and drawn at the spread's exposure. A
+   photo never leaves once one has landed (a failed rotation keeps the old one),
+   so a latch. */
+let hasPhoto = false;
+const fieldSky = () => flag("v3FieldSky") && !hasPhoto;
 const fieldExposure = () =>
-  flag("v3SubjectField") && getDepth() >= DEPTH.SPREAD ? SPREAD_EXPOSURE : 1;
+  (flag("v3SubjectField") && getDepth() >= DEPTH.SPREAD) ||
+  (fieldSky() && getDepth() === DEPTH.FIELD) ? SPREAD_EXPOSURE : 1;
 let sentExposure = 1; // the gl backend's own default
+function syncExposure() {
+  const exposure = fieldExposure();
+  if (substrate && exposure !== sentExposure) { sentExposure = exposure; substrate.update({ exposure }); }
+}
 
 function syncSubstrateCover() {
   const covered = flag("v3SubstrateCoveredPause")
@@ -192,6 +206,9 @@ function syncFieldMat() {
      data-field-mat half prevents. */
   if (fieldWeather()) document.documentElement.dataset.fieldWeather = "1";
   else delete document.documentElement.dataset.fieldWeather;
+  // css/journey.css makes the journey transparent on this (v3FieldSky).
+  if (fieldSky()) document.documentElement.dataset.fieldSky = "1";
+  else delete document.documentElement.dataset.fieldSky;
   /* The three look flags from the 2026-11-12 visual audit (phase 4). Each is
      pure CSS hanging off its own root marker; off, the marker never exists. */
   // Spelled out, not looped: tests/flag-surface.spec.js finds a flag's reader by its literal.
@@ -982,8 +999,7 @@ function boot() {
       syncFieldMat();
       syncSubstrateCover();
       // The spread's backdrop brightens on the way in, not up to a minute later.
-      const exposure = fieldExposure();
-      if (substrate && exposure !== sentExposure) { sentExposure = exposure; substrate.update({ exposure }); }
+      syncExposure();
     });
     /* The house's lightning lane lights the field too (v3FieldWeather). Always
        registered; the substrate refuses a strike unless its weather tier is
@@ -1040,6 +1056,7 @@ function boot() {
       onPhoto: (img, meta) => {
         applyScrim(img, meta);
         archivePhoto(img, meta);
+        if (!hasPhoto) { hasPhoto = true; syncFieldMat(); syncSubstrateCover(); syncExposure(); }
       },
       focusId: archiveFocusId
     });
