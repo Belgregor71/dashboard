@@ -13,7 +13,8 @@ async function boot(page, on) {
   await page.route("**/js/config.js", async (route) => {
     const res = await route.fetch({ maxRetries: 3 });
     const pins = ["v3SubjectField", "v3HourWeight", "v3ForecastTint"].map((f) => `window.CONFIG.features.${f} = ${on};`).join("\n");
-    await route.fulfill({ response: res, body: `${await res.text()}\n${pins}\n` });
+    // v3WeekQuiet pinned off: the tint is a rule about the icons, and the quiet week has none.
+    await route.fulfill({ response: res, body: `${await res.text()}\n${pins}\nwindow.CONFIG.features.v3WeekQuiet = false;\n` });
   });
   await page.route("**/api/**", (route) => {
     if (new URL(route.request().url()).pathname.startsWith("/api/weather/forecast")) {

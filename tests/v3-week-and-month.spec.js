@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures/coverage.js";
 import { bootV3 } from "./fixtures/v3boot.js";
-import { dayLabel } from "../src/v3/subjects/forecast.js";
+import { dayLabel, weekLine } from "../src/v3/subjects/forecast.js";
 import { eventsAhead, groupAhead } from "../src/v3/subjects/ahead.js";
 import { activeMeal, upcomingDishes } from "../src/v3/core/dinner.js";
 
@@ -182,8 +182,87 @@ const WEEK = {
   ]
 };
 
+/* The icon-era strip, pinned: these two tests are about the lottie players, and
+   v3WeekQuiet (the quiet week) has none. */
+const ICON_WEEK = { v3WeekQuiet: false };
+
+/* ── The quiet week (features.v3WeekQuiet) ──────────────────────────────── */
+
+test.describe("the week's one line", () => {
+  const SAT = new Date(2026, 11, 5, 9, 0, 0);
+  const days = (pcts) => pcts.map((p, i) => ({ date: `2026-12-${String(5 + i).padStart(2, "0")}`, rain_chance_pct: p }));
+
+  test("two likely days in a row is a wet spell, named from its first day", () => {
+    expect(weekLine(days([10, 5, 30, 71, 85, 40, 15]), SAT)).toBe("Wet from Tuesday.");
+    expect(weekLine(days([70, 65, 0, 0, 0, 0, 0]), SAT)).toBe("Wet from today.");
+  });
+
+  test("one likely day on its own is that day, not a spell", () => {
+    expect(weekLine(days([10, 75, 30, 0, 0, 0, 0]), SAT)).toBe("Rain likely tomorrow.");
+    expect(weekLine(days([10, 5, 30, 71, 20, 85, 0]), SAT)).toBe("Rain likely Tuesday.");
+  });
+
+  test("under the likely line, the wettest day is only a chance", () => {
+    expect(weekLine(days([10, 5, 45, 30, 59, 0, 0]), SAT)).toBe("A chance of rain Wednesday.");
+  });
+
+  test("dry is said only when every day shown is dry", () => {
+    expect(weekLine(days([4, 2, 0, 6, 10, 3, 5]), SAT)).toBe("Dry all week.");
+    expect(weekLine(days([4, 2, 0]), SAT)).toBe("Dry for the next 3 days.");
+  });
+
+  test("⚠ a week it cannot see is not called dry", () => {
+    expect(weekLine([], SAT)).toBeNull();
+    expect(weekLine([{ date: "2026-12-05" }, { date: "2026-12-06" }], SAT)).toBeNull();
+    // Six dry figures and one missing: "Dry all week." would claim the seventh.
+    expect(weekLine([...days([4, 2, 0, 6, 10, 3]), { date: "2026-12-11" }], SAT)).toBeNull();
+  });
+});
+
+test("v3WeekQuiet: the house says the week over a row with no icons, clear of the corner clock", async ({ page }) => {
+  const { pageErrors } = await bootV3(page, { "/api/weather/forecast": WEEK }, { features: { v3WeekQuiet: true } });
+  await page.clock.setFixedTime(new Date(2026, 7, 16, 10, 0, 0));
+
+  const got = await page.evaluate(async () => {
+    await window.__v3Subject("show.forecast");
+    window.__setDepth(3, "spec");
+    await new Promise((r) => setTimeout(r, 200));
+    const mount = document.getElementById("subject-mount");
+    const line = mount.querySelector(".subject__weekline");
+    const strip = mount.querySelector(".subject__week")?.getBoundingClientRect();
+    const clock = document.querySelector(".corner-clock")?.getBoundingClientRect();
+    return {
+      line: line?.textContent ?? null,
+      lineH: line ? Math.round(line.getBoundingClientRect().height) : 0,
+      lineFont: line ? getComputedStyle(line).fontFamily : "",
+      icons: mount.querySelectorAll(".subject__dayicon").length,
+      svgs: mount.querySelectorAll("svg").length,
+      days: mount.querySelectorAll(".subject__day").length,
+      wet: [...mount.querySelectorAll(".subject__dayrain[data-wet]")].map((n) => n.textContent),
+      stripH: strip ? Math.round(strip.height) : 0,
+      stripBottom: strip ? Math.round(strip.bottom) : 9999,
+      clockTop: clock ? Math.round(clock.top) : 0
+    };
+  });
+
+  // The WEEK fixture is wet on its 3rd and 4th days (71, 63) from Sunday 16 Aug.
+  expect(got.line).toBe("Wet from Tuesday.");
+  expect(got.lineH).toBeGreaterThan(0);
+  expect(got.lineFont).toContain("Figtree");       // said, not measured
+  expect(got.icons).toBe(0);
+  expect(got.svgs).toBe(0);
+  expect(got.days).toBe(7);
+  // The days the line calls likely carry full ink, and only those.
+  expect(got.wet).toEqual(["71% rain", "63% rain"]);
+  // Assert the row is there before asserting where it ends.
+  expect(got.stripH).toBeGreaterThan(100);
+  expect(got.clockTop).toBeGreaterThan(0);
+  expect(got.stripBottom).toBeLessThan(got.clockTop);
+  expect(pageErrors).toEqual([]);
+});
+
 test("the week mounts a cell per day, each with a name, an icon and two temperatures", async ({ page }) => {
-  const { pageErrors } = await bootV3(page, { "/api/weather/forecast": WEEK });
+  const { pageErrors } = await bootV3(page, { "/api/weather/forecast": WEEK }, { features: ICON_WEEK });
 
   const got = await page.evaluate(async () => {
     await window.__v3Subject("show.forecast");
@@ -271,7 +350,7 @@ test("⚠ a cold forecast mounts NOTHING; a loaded-but-empty one says so", async
    and knows nothing about lottie, so forecast.js keeps its own list and destroys
    every instance — and this counts nodes rather than trusting that it does. */
 test("⚠ fifteen week/leave cycles leave the DOM exactly where they found it", async ({ page }) => {
-  const { pageErrors } = await bootV3(page, { "/api/weather/forecast": WEEK });
+  const { pageErrors } = await bootV3(page, { "/api/weather/forecast": WEEK }, { features: ICON_WEEK });
 
   const got = await page.evaluate(async () => {
     const count = () => document.querySelectorAll("*").length;

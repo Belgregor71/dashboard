@@ -2135,6 +2135,10 @@ window.CONFIG = {
     // The week forecast's icons desaturated and slightly dimmed, so the one
     // cartoon-coloured thing on the wall sits nearer the palette. Off: full colour.
     v3ForecastTint: true,
+    // The week (depth 3) answers in one said line built only from its own rain
+    // figures ("Wet from Thursday."), over a row with no icons and no lottie
+    // players. Off: the 7-column strip with animated weather icons.
+    v3WeekQuiet: false,
     // Said lines fit by MEASUREMENT, never a third line (core/spread.js fitSaid):
     // 132 -> broken at the dot -> 96 -> broken; still over two lines at 96 is
     // marked data-overfit and left as written. A number is glued to the word

@@ -45,6 +45,57 @@ const MAX_DAYS = 7;
    that is the actual reason someone asked. */
 const RAIN_FLOOR_PCT = 20;
 
+/* "Likely" is a word the headline only spends at or above this. Below it and
+   above RAIN_FLOOR_PCT the honest word is "a chance". */
+const WET_PCT = 60;
+
+function flag(name) {
+  return Boolean(globalThis.window?.CONFIG?.features?.[name]);
+}
+
+/** "today", "tomorrow" or the full weekday — the word a sentence wants, where
+ *  dayLabel() gives the short form a 245px column wants. */
+function dayWord(dateStr, now) {
+  const label = dayLabel(dateStr, now);
+  if (label === "Today" || label === "Tomorrow") return label.toLowerCase();
+  const [y, m, d] = String(dateStr ?? "").split("-").map(Number);
+  if (!label) return null;
+  return new Date(y, m - 1, d).toLocaleDateString("en-AU", { weekday: "long", timeZone: TZ });
+}
+
+/**
+ * features.v3WeekQuiet — the house's one-line answer to "show me the week",
+ * built ONLY from the rain figures drawn underneath it. No temperature
+ * judgement, no "nice", nothing the row does not also show: truth over charm,
+ * and a headline that disagreed with its own row would be the 8:41 again.
+ *
+ * @returns {string|null} null when no day carries a rain figure — say nothing
+ *          rather than call an unknown week dry.
+ */
+export function weekLine(days, now = new Date()) {
+  const week = (Array.isArray(days) ? days : []).slice(0, MAX_DAYS)
+    .map((d) => ({ date: d?.date, pct: Number(d?.rain_chance_pct) }));
+  const known = week.filter((d) => Number.isFinite(d.pct) && d.date);
+  if (known.length === 0) return null;
+
+  const first = week.findIndex((d) => d.pct >= WET_PCT);
+  if (first >= 0) {
+    const word = dayWord(week[first].date, now);
+    if (!word) return null;
+    const run = week[first + 1]?.pct >= WET_PCT;
+    return run ? `Wet from ${word}.` : `Rain likely ${word}.`;
+  }
+  const peak = known.reduce((a, b) => (b.pct > a.pct ? b : a));
+  if (peak.pct >= RAIN_FLOOR_PCT) {
+    const word = dayWord(peak.date, now);
+    return word ? `A chance of rain ${word}.` : null;
+  }
+  // Dry is a claim about every day shown, so every day must have a figure.
+  if (known.length < week.length) return null;
+  if (week.length >= MAX_DAYS) return "Dry all week.";
+  return week.length === 1 ? "Dry today." : `Dry for the next ${week.length} days.`;
+}
+
 function round(n) {
   return Number.isFinite(Number(n)) ? String(Math.round(Number(n))) : null;
 }
@@ -96,6 +147,24 @@ export async function showForecast({ now = new Date(), animate = true } = {}) {
     return { node, teardown };
   }
 
+  /* features.v3WeekQuiet: the house answers in one said line, and the row
+     underneath drops its icons (DESIGN.md: no weather icons, no idle loops). */
+  const quiet = flag("v3WeekQuiet");
+  let parent = node;
+  if (quiet) {
+    node.dataset.quiet = "1";
+    parent = document.createElement("div");
+    parent.className = "subject__weekbody";
+    const text = weekLine(days, now);
+    if (text) {
+      const line = document.createElement("p");
+      line.className = "subject__weekline said said--2";
+      line.textContent = text;
+      parent.appendChild(line);
+    }
+    node.appendChild(parent);
+  }
+
   const strip = document.createElement("div");
   strip.className = "subject__week";
 
@@ -122,10 +191,12 @@ export async function showForecast({ now = new Date(), animate = true } = {}) {
 
        isDay: true for every cell. These are DAILY highs and lows — a day has no
        time of day — and the old #weekly-list strip made the same call. */
-    const icon = document.createElement("div");
-    icon.className = "subject__dayicon";
-    icon.id = `v3-week-icon-${i}`;
-    cell.appendChild(icon);
+    if (!quiet) {
+      const icon = document.createElement("div");
+      icon.className = "subject__dayicon";
+      icon.id = `v3-week-icon-${i}`;
+      cell.appendChild(icon);
+    }
 
     const temps = document.createElement("p");
     temps.className = "subject__daytemps";
@@ -151,12 +222,14 @@ export async function showForecast({ now = new Date(), animate = true } = {}) {
     /* Empty rather than absent: an element that only exists on wet days makes
        the seven cells different heights, and the strip stops reading as a row. */
     rain.textContent = Number.isFinite(pct) && pct >= RAIN_FLOOR_PCT ? `${Math.round(pct)}% rain` : "";
+    // The days the headline calls likely, in full ink, so line and row agree.
+    if (quiet && pct >= WET_PCT) rain.dataset.wet = "1";
     cell.appendChild(rain);
 
     strip.appendChild(cell);
   });
 
-  node.appendChild(strip);
+  parent.appendChild(strip);
 
   /* Mounted by subjects/index.js AFTER this returns, and loadLottieAnimation is
      getElementById-based — so the players are started on the next frame, once
@@ -166,7 +239,7 @@ export async function showForecast({ now = new Date(), animate = true } = {}) {
      loadLottieAnimation no-ops without `window.lottie`, which v3/main.js sets at
      boot. That guard is why this import is safe on any surface and in node. */
   let startRaf = null;
-  if (animate) {
+  if (animate && !quiet) {
     startRaf = requestAnimationFrame(() => {
       startRaf = null;
       if (!node.isConnected) return;
