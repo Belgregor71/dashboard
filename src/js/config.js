@@ -2138,7 +2138,10 @@ window.CONFIG = {
     // The week (depth 3) answers in one said line built only from its own rain
     // figures ("Wet from Thursday."), over a row with no icons and no lottie
     // players. Off: the 7-column strip with animated weather icons.
-    v3WeekQuiet: false,
+    // ON 2026-12-05: deployed off at 62538f5, live in-page trial on the G11 read
+    // "Wet from Monday." against the real forecast, 0 icons, row clear of the clock.
+    // Revert: v3WeekQuiet: false
+    v3WeekQuiet: true,
     // Said lines fit by MEASUREMENT, never a third line (core/spread.js fitSaid):
     // 132 -> broken at the dot -> 96 -> broken; still over two lines at 96 is
     // marked data-overfit and left as written. A number is glued to the word
