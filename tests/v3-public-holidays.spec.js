@@ -135,7 +135,11 @@ test.describe("the merge (node)", () => {
 async function boot(page, on) {
   const today = ymd(new Date());
   return bootV3(page, {
-    "/api/calendar/holidays": [{ start: today, title: HOLIDAY }],
+    /* By year, like the real route. In December yearsFor() also asks for next
+       year, and a stub that answered every year with today's holiday merged it
+       twice — this spec went red on 1 December 2026 for that reason alone. */
+    "/api/calendar/holidays": (url) =>
+      (url.searchParams.get("year") === today.slice(0, 4) ? [{ start: today, title: HOLIDAY }] : []),
     "/api/calendar/all": [{ title: "Dentist", start: `${today}T09:30:00` }]
   }, { features: { v3PublicHolidays: on } });
 }
