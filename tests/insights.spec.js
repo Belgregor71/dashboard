@@ -441,7 +441,7 @@ test.describe("rainIncoming", () => {
       ctxWith({ nowcast: { startsInMin: 12, probabilityPct: 70, mm: 0.8 }, bins: { eve: true, colours: ["Red"] } }),
       NOW
     );
-    expect(c.text).toContain("bins are still out");
+    expect(c.text).toBe("Rain in about 12 min (70%) — bins out.");
   });
 
   test("a decayed rain candidate drops out of the ranked queue", () => {

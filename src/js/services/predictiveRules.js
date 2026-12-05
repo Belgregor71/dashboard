@@ -64,8 +64,12 @@ export function rainIncoming(ctx, now) {
   const startAt = new Date(now.getTime() + mins * 60_000);
 
   const binsOut = Boolean(ctx.bins?.eve || ctx.bins?.due);
+  /* "bins out", not "bins are still out" (owner, 2026-12-06): the long form took a
+     THIRD line at 96px on the wall. Cut words, never shrink (DESIGN.md Floor Rule);
+     both hedges stay, "about" and the %. Measured at worst case ("85 min (100%)"):
+     two lines at depth 1 and 2. tests/v3-said-fit.spec.js pins the fit. */
   const text = binsOut
-    ? `Rain in about ${rounded} min (${prob}%) — bins are still out.`
+    ? `Rain in about ${rounded} min (${prob}%) — bins out.`
     : `Rain in about ${rounded} min — ${prob}% chance.`;
 
   return {

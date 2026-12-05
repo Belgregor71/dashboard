@@ -107,6 +107,28 @@ test("ON: the rain line fits in two lines, and '75 min' is never split", async (
   expect(errors).toEqual([]);
 });
 
+/* The real house line, from the rule that writes it, at its widest numbers. It
+   read "…(85%) — bins are still out." until 2026-12-06 and overfit: three lines
+   at 96px. The fix was the words (owner's pick), so the words come from the rule,
+   not from a copy here that could drift from it. */
+test("ON: the rain-while-bins-are-out line fits in two lines at its widest numbers", async ({ page }) => {
+  const { rainIncoming } = await import("../src/js/services/predictiveRules.js");
+  const line = rainIncoming(
+    { nowcast: { startsInMin: 85, probabilityPct: 100, mm: 2 }, bins: { eve: true } },
+    new Date("2026-06-16T12:00:00+10:00")
+  )?.text;
+  expect(line).toBe("Rain in about 85 min (100%) — bins out.");
+
+  const errors = await boot(page, true);
+  await dwell(page, line);
+  const got = await read(page, "#spread-lattice .said");
+  expect(got.text).toBe(line);
+  expect(got.lines).toBeGreaterThan(0);
+  expect(got.lines).toBeLessThanOrEqual(2);
+  expect(got.overfit).toBeNull();
+  expect(errors).toEqual([]);
+});
+
 /* Why dashes are NOT glued (owner's call on the stills, 2026-11-25): gluing
    "— recycling" made this line need three lines at 132px and step down to 96px,
    all to avoid a dash at a line end, which is a conventional break. */
