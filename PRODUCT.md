@@ -68,8 +68,9 @@ Authorities: `docs/design/BRIEF-AMBIENT-2030.md` (the day as the surface),
 - **The repo is public.** Nothing house-identifying (addresses, precise coordinates, the house
   plan image, the cast script or clone audio, household-identifying copy) goes in a tracked
   file. `src/js/config.js` is also shipped in the public bundle.
-- Copy is Australian English, with no exclamation marks, one observed beat of dry wit at most,
-  never at a person's expense (`VOICE.md`).
+- Copy is Australian English, with at most one exclamation mark per line (never `!!`, never
+  ALL CAPS), one observed beat of dry wit at most, never at a person's expense (`VOICE.md`,
+  `CHARACTER.md`).
 
 ## Brand Commitments
 
