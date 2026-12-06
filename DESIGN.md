@@ -209,7 +209,9 @@ with the weather forced before it ships.
 ink is L 0.93.
 
 **The Reserved Warmth Rule.** House-Light Amber means the house itself, the sun or lightning. If
-it's on a label, it's wrong.
+it's on a label, it's wrong. The one exception is the public-holiday edge: a static yellow glow
+(`oklch(0.861 0.173 91.9 / 0.10)`, hue 92 rather than amber's 68) inside the photo's edge, under
+the scrim, on public holidays only.
 
 ## Typography
 
