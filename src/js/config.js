@@ -2132,7 +2132,10 @@ window.CONFIG = {
     // Depth 0 with NO photograph yet (Immich unreachable at boot): the field
     // draws at the spread's exposure, so the wall reads as resting sky, not
     // "off" (critique 2026-11-24). Drops back the moment a photo lands. Off: as before.
-    v3FieldSky: false,
+    // DEPLOYED OFF ffcd5de; live trial on the G11 2026-12-06 (immich failed in-page):
+    // field drawing, exposure 2.2, 0 exceptions. FLIPPED ON 2026-12-06 (owner's go).
+    // Revert: v3FieldSky: false
+    v3FieldSky: true,
     // The hour at weight 300, not 200, while the Memory Journey's photograph is
     // behind it at depth 0 (hairline strokes over a textured photo). Off: 200.
     v3HourWeight: true,

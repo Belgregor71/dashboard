@@ -68,7 +68,9 @@ async function bootV3(page, flags, { weather = weatherWith(50), clock = "fixed" 
 /* The mat and its guard are pinned OFF: the guard darkens the corners and the
    top band, and this file measures the SKY, not the guard (v3-field-mat.spec
    owns that). The covered pause is off so the field is also live. */
-const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false };
+// v3FieldSky off: no photo is stubbed, and its 2.2 gain at depth 0 is not what these
+// thresholds were measured at (v3-field-sky owns that).
+const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldSky: false };
 
 const state = () => {
   const s = window.__substrate();

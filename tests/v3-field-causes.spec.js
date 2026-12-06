@@ -110,7 +110,9 @@ async function bootV3(page, flags, { weather = reading(), at }) {
 }
 
 // Mat off: this file measures the SKY, not the ink guard (v3-field-mat owns that).
-const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldRender: true, v3FieldWeather: false };
+// v3FieldSky off: no photo is stubbed, and its 2.2 gain at depth 0 is not what the
+// moon's thresholds were measured at (v3-field-sky owns that).
+const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldRender: true, v3FieldWeather: false, v3FieldSky: false };
 const ON = { ...PLAIN, v3FieldCauses: true };
 const OFF = { ...PLAIN, v3FieldCauses: false };
 const stats = () => window.__substrate();

@@ -14,7 +14,8 @@ async function boot(page, on) {
     const res = await route.fetch({ maxRetries: 3 });
     const pins = ["v3SubjectField", "v3HourWeight", "v3ForecastTint"].map((f) => `window.CONFIG.features.${f} = ${on};`).join("\n");
     // v3WeekQuiet pinned off: the tint is a rule about the icons, and the quiet week has none.
-    await route.fulfill({ response: res, body: `${await res.text()}\n${pins}\nwindow.CONFIG.features.v3WeekQuiet = false;\n` });
+    // v3FieldSky pinned off: no photo is stubbed, so it would lift depth 0 — the baseline here.
+    await route.fulfill({ response: res, body: `${await res.text()}\n${pins}\nwindow.CONFIG.features.v3WeekQuiet = false;\nwindow.CONFIG.features.v3FieldSky = false;\n` });
   });
   await page.route("**/api/**", (route) => {
     if (new URL(route.request().url()).pathname.startsWith("/api/weather/forecast")) {

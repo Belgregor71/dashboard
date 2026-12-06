@@ -62,7 +62,9 @@ async function bootV3(page, flags, { weather = reading(), at = MIDDAY } = {}) {
 /* Mat and guard OFF — this file measures the SKY (v3-field-mat.spec owns the
    guard); covered pause off so the field is live. The lift is ON everywhere:
    the weather is drawn only by the lifted program. */
-const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldRender: true };
+// v3FieldSky off: no photo is stubbed, and its 2.2 gain at depth 0 is not what these
+// thresholds were measured at (v3-field-sky owns that).
+const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldRender: true, v3FieldSky: false };
 const ON = { ...PLAIN, v3FieldWeather: true };
 const OFF = { ...PLAIN, v3FieldWeather: false };
 
