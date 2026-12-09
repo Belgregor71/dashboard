@@ -1415,6 +1415,15 @@ window.CONFIG = {
     // on, reversibility green. Rollback: -> false, then a HARD reload of the kiosk.
     v3JourneyGlobe: true,
 
+    // Live Photo motion on the Journey: a memory's ~3s motion part plays ONCE over its own
+    // photograph, just after the reveal settles. v3ArchiveMotion's burst, moved onto the
+    // journey (which superseded the card on 2026-11-08 and with it the burst). Same server
+    // half (IMMICH_LIVE_MOTION + IMMICH_POOL_MOTION, clips already on disk), same refusals:
+    // depth 0 only, never after dark, never with the panel dark, never under reduced motion,
+    // never while rain is on the glass. Needs v3MemoryJourney.
+    // Off: no <video> is built at all. Rollback: -> false, then a HARD reload of the kiosk.
+    v3JourneyMotion: false,
+
     // ── The depth census ────────────────────────────────────────────────────
     // Asked on 2026-08-23 and unanswerable: how many times has each depth been
     // reached in the last fortnight? Nothing knew. core/depth.js keeps one

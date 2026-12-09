@@ -9,6 +9,11 @@ import {
   memoryRight
 } from "../src/v3/core/journey-geo.js";
 import { COUNTRIES } from "../src/v3/core/journey-world.js";
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
+
+// Any real faststart mp4 the page can play; the wall's clips are the server's business.
+const CLIP_BYTES = readFileSync(fileURLToPath(new URL("../static/assets/weather_bg/clear.mp4", import.meta.url)));
 
 /* THE MEMORY JOURNEY — features.v3MemoryJourney (core/journey.js).
 
@@ -126,7 +131,7 @@ const at = (id, extra = {}) => ({
 const SAMUI = { city: "Ko Samui", state: "Surat Thani", country: "Thailand", lat: 9.53, lng: 100.06 };
 const NUDGEE = { city: "Nudgee", state: "Queensland", country: "Australia", lat: -27.37, lng: 153.08 };
 
-async function boot(page, { pool, journey = true, clock = MIDDAY, thumbs = null, immichDown = false, worldDown = false, reduced = false } = {}) {
+async function boot(page, { pool, journey = true, clock = MIDDAY, thumbs = null, immichDown = false, worldDown = false, reduced = false, motion = false } = {}) {
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
   await page.clock.setFixedTime(clock);
@@ -146,9 +151,15 @@ async function boot(page, { pool, journey = true, clock = MIDDAY, thumbs = null,
         // daytime wash and has its own spec (v3-photo-transitions.spec.js).
         `\nwindow.CONFIG.features.v3PhotoTransitions = false;` +
         // The flat map is this spec's subject; v3JourneyGlobe replaces it (v3-journey-globe.spec.js).
-        `\nwindow.CONFIG.features.v3JourneyGlobe = false;\n`
+        `\nwindow.CONFIG.features.v3JourneyGlobe = false;` +
+        `\nwindow.CONFIG.features.v3JourneyMotion = ${motion};\n`
     });
   });
+  if (motion) {
+    await page.route("**/api/immich/asset/*/clip", (route) =>
+      route.fulfill({ contentType: "video/mp4", body: CLIP_BYTES })
+    );
+  }
   // Sever the process-wide voice bus (see v3-archive.spec.js for why).
   await page.route("**/api/voice/stream", (route) =>
     route.fulfill({ status: 200, contentType: "text/plain", body: "" })
@@ -531,5 +542,108 @@ test("leaving depth 0 mid-journey ends it at once; nothing accumulates", async (
   expect(last.shown).toBe(1);
   // At rest at most the one 30 s settle runs inside the journey.
   expect(last.anims).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+/* ── Live Photo motion (features.v3JourneyMotion) ───────────────────────────
+   `motion: true` is the server's stat() of a finished clip, so a pool carrying it
+   is the whole fixture. The burst is an event with an END: src released, box gone. */
+
+const LIVE = (id) => at(id, { ...NUDGEE, motion: true });
+const clipState = (page) => page.evaluate(() => window.__journey().clip);
+
+async function burstUp(page) {
+  await expect.poll(async () => (await clipState(page))?.shown, { timeout: 15_000 }).toBe(true);
+}
+
+test("motion flag OFF: no <video> is built, even for a memory with a clip", async ({ page }) => {
+  const errors = await boot(page, { pool: [LIVE("bright-1"), LIVE("bright-2")] });
+  await firstUp(page);
+  await next(page);
+  await atRest(page);
+  expect(await page.evaluate(() => document.querySelectorAll(".journey video, .journey__clip").length)).toBe(0);
+  expect(await clipState(page)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test("a memory with a motion part plays it over its own photograph, still-free, then lets go", async ({ page }) => {
+  const errors = await boot(page, { pool: [LIVE("bright-1"), LIVE("bright-2")], motion: true });
+  await firstUp(page);
+  await next(page);
+  await burstUp(page);
+
+  const on = await page.evaluate(() => {
+    const box = document.querySelector(".journey__frame.is-top .journey__clip");
+    const v = box?.querySelector("video");
+    const photo = document.querySelector(".journey__frame.is-top .journey__photo");
+    const r = (n) => { const b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); };
+    return {
+      box: Boolean(box),
+      asset: window.__ground().assetId,
+      src: v?.getAttribute("src"),
+      ready: v?.readyState ?? 0,
+      // The decoding element itself never moves (the opacity fade is a transition, allowed).
+      vTransform: v ? getComputedStyle(v).transform : null,
+      vAnims: v ? v.getAnimations().filter((a) => !(a instanceof CSSTransition)).length : null,
+      boxRect: box ? r(box) : null,
+      photoRect: photo ? r(photo) : null
+    };
+  });
+  expect(on.box, "the clip box is not in the top frame").toBe(true);
+  expect(on.src).toBe(`/api/immich/asset/${on.asset}/clip`);
+  expect(on.ready, "the clip never decoded a frame").toBeGreaterThan(0);
+  expect(on.vTransform).toBe("none");
+  expect(on.vAnims).toBe(0);
+  // Sits on the photograph's own pixels, rest ease included (both mid-scale, same clock).
+  for (let i = 0; i < 4; i++) expect(Math.abs(on.boxRect[i] - on.photoRect[i])).toBeLessThanOrEqual(1);
+  const c = await clipState(page);
+  expect(c.bursts).toBeGreaterThanOrEqual(1);
+  expect(c.refused).toBeNull();
+
+  // The end: hidden, decoder freed, box out of the frame, no timer left.
+  await expect.poll(async () => (await clipState(page)).src, { timeout: 10_000 }).toBeNull();
+  const end = await clipState(page);
+  expect(end).toMatchObject({ shown: false, attached: false, armed: false, paused: true });
+  expect(errors).toEqual([]);
+});
+
+test("a memory with NO motion part never asks for a clip", async ({ page }) => {
+  const errors = await boot(page, { pool: [at("bright-1", NUDGEE), at("bright-2", NUDGEE)], motion: true });
+  const asked = [];
+  page.on("request", (r) => { if (r.url().includes("/clip")) asked.push(r.url()); });
+  await firstUp(page);
+  await next(page);
+  await atRest(page);
+  await page.waitForTimeout(1_000);
+  const c = await clipState(page);
+  expect(c).toMatchObject({ seen: 0, eligible: 0, bursts: 0, src: null, attached: false });
+  expect(asked).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("after dark a clip memory is seen and refused — the still stays", async ({ page }) => {
+  const errors = await boot(page, { pool: [LIVE("bright-1"), LIVE("bright-2")], motion: true, clock: NIGHT });
+  await firstUp(page);
+  await next(page);
+  await atRest(page);
+  await page.waitForTimeout(1_000);
+  expect(await page.evaluate(() => document.documentElement.dataset.night)).toBe("1");
+  const c = await clipState(page);
+  expect(c.seen).toBeGreaterThanOrEqual(1);
+  expect(c).toMatchObject({ refused: "night", eligible: 0, bursts: 0, src: null, armed: false });
+  expect(errors).toEqual([]);
+});
+
+test("leaving depth 0 mid-burst releases the video at once", async ({ page }) => {
+  const errors = await boot(page, { pool: [LIVE("bright-1"), LIVE("bright-2")], motion: true });
+  await firstUp(page);
+  await next(page);
+  await burstUp(page);
+  // Read straight after, NOT polled: the burst ends by itself ~4 s later, and a poll
+  // could not tell the depth change releasing it from it finishing on its own.
+  await page.evaluate(() => window.__setDepth(1, "spec"));
+  const c = await clipState(page);
+  expect(c.src, "the depth change did not release the clip").toBeNull();
+  expect(c).toMatchObject({ shown: false, attached: false, armed: false, paused: true });
   expect(errors).toEqual([]);
 });

@@ -77,6 +77,25 @@
   box-shadow: 0 24px 80px oklch(0.05 0 0 / 0.45);
 }
 
+/* ── Live Photo motion (features.v3JourneyMotion) ────────────────────────────
+   Placed by journey.js on the photograph's own box, under the grade. The BOX carries
+   the rest ease; the <video> carries no transform and no animation, ever — that is the
+   measured 3.0-4.3-point defect class (archive.css). Only the opacity fade is on it. */
+:root[data-journey="1"] .journey__clip {
+  position: absolute;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+:root[data-journey="1"] .journey__clip video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+:root[data-journey="1"] .journey__clip video.is-shown { opacity: 1; }
+
 /* ── The grade (features.v3GoldenHour) ──────────────────────────────────────
    The hour's light, worn by the photograph: over the photo and its backdrop, under the
    shades and the words. Values copied from the stills the owner approved on 2026-11-14

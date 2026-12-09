@@ -42,6 +42,7 @@ const transitionsOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3Photo
 const rainOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainGlass);
 // features.v3JourneyGlobe — an overseas memory flies in on a globe, on the same canvas. Read per call.
 const globeOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3JourneyGlobe);
+const motionOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3JourneyMotion);
 let home = null;          // { lat, lng } to whole degrees, from the server; never a literal in src/
 let homeState = "idle";   // idle | loading | ready | none
 function loadHome() {
@@ -160,6 +161,20 @@ let restAnim = null;      // the 30 s settle on the photograph that is up
 let pendingMeta = null;   // the words waiting to go up
 let last = { mode: null, plan: null, fit: null, words: null, shades: null, failures: 0, reason: "nothing yet" };
 
+/* Live Photo motion (v3JourneyMotion). Built only while the flag is on — off, there is no
+   <video> in the document at all. The <video> NEVER carries a transform or an animation
+   (measured on the incumbent at 3.0-4.3 gpu points, archive.css); its box does, copying
+   the photograph's rest ease so the clip sits on the same pixels as the still. */
+const CLIP_PAD_MS = 200;   // after the reveal has settled
+const CLIP_HOLD_MS = 3600; // > the server's 3.5 s cap, so the media always ends first
+const CLIP_FADE_MS = 400;  // journey.css's fade back to the still; then the decoder is freed
+let clipBox = null;
+let clipEl = null;
+let clipAnim = null;
+let clipTimers = [];
+let clipSeq = 0;
+const clipStats = { seen: 0, eligible: 0, bursts: 0, lastAt: null, refused: null };
+
 const reducedMotion = () => Boolean(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
 const docRoot = () => document.documentElement;
 
@@ -227,6 +242,16 @@ export function buildJourney(host) {
 
   rootEl.append(frames[0].el, frames[1].el, washEl, mapEl, shadeToday, memoryEl, todayEl);
   host.append(rootEl);
+  if (motionOn()) {
+    clipBox = document.createElement("div");
+    clipBox.className = "journey__clip";
+    clipEl = document.createElement("video");
+    clipEl.muted = true;
+    clipEl.playsInline = true;
+    clipEl.preload = "none";
+    clipEl.setAttribute("aria-hidden", "true");
+    clipBox.append(clipEl); // the box goes into a frame only for a burst
+  }
   sampleCanvas = document.createElement("canvas");
   sampleCanvas.width = 16;
   sampleCanvas.height = 9;
@@ -613,6 +638,7 @@ export function journeyPresent({ src, asset = null, settleMs = TIMING.cutMs } = 
 
 function begin(slot, asset, settleMs) {
   finishReveal();
+  stopClip();
   glStage?.rainStop();
   const W = window.innerWidth || 1920;
   const H = window.innerHeight || 1080;
@@ -742,6 +768,74 @@ function begin(slot, asset, settleMs) {
     cleanupTimer = setTimeout(dropOutgoing, TIMING.cleanupMs);
     syncRain();
   }, total + 60);
+
+  armClip(frame, asset, total);
+}
+
+/* ── Live Photo motion ──────────────────────────────────────────────────── */
+
+/** Free the decoder and call off any burst in flight. Idempotent. */
+function stopClip() {
+  if (!clipEl) return;
+  clipSeq += 1;
+  for (const t of clipTimers) clearTimeout(t);
+  clipTimers = [];
+  clipEl.classList.remove("is-shown");
+  clipEl.pause();
+  clipEl.removeAttribute("src");
+  clipEl.load();
+  try { clipAnim?.cancel(); } catch { /* gone */ }
+  clipAnim = null;
+  clipBox.remove();
+}
+
+/**
+ * Play the arriving memory's motion part once, over its own photograph, after the reveal.
+ * `asset.motion` is the server's stat() of a finished clip, so this never asks for a 404.
+ */
+function armClip(frame, asset, total) {
+  if (!clipEl || !asset?.id || asset.motion !== true) return;
+  clipStats.seen += 1;
+  const root = docRoot();
+  const refused =
+    (root.dataset.depth ?? "0") !== "0" ? "depth"
+    : root.dataset.panelDark === "1" ? "dark"
+    : root.dataset.night === "1" ? "night"
+    : reducedMotion() ? "reduced"
+    : null;
+  clipStats.refused = refused;
+  if (refused) return;
+  clipStats.eligible += 1;
+
+  const mine = clipSeq;
+  const startAt = total + CLIP_PAD_MS;
+  clipTimers.push(setTimeout(() => {
+    // Rain on the glass composes the photograph into its own canvas; one thing moves at a time.
+    if (glStage?.state().rain.on) { clipStats.refused = "rain"; return; }
+    const fit = frame.fit;
+    Object.assign(clipBox.style, { left: `${fit.x}px`, top: `${fit.y}px`, width: `${fit.w}px`, height: `${fit.h}px` });
+    frame.el.insertBefore(clipBox, frame.gradeEl ?? null); // under the grade, like the photograph
+    // The box follows the photograph's rest ease on the same clock, so the clip never jumps.
+    if (restAnim) {
+      clipAnim = clipBox.animate(restAnim.effect.getKeyframes(), restAnim.effect.getTiming());
+      clipAnim.startTime = restAnim.startTime;
+    }
+    clipEl.src = `/api/immich/asset/${encodeURIComponent(asset.id)}/clip`;
+    // Revealed only once playback has begun; a clip that never plays leaves the still alone.
+    // Two-handler .then: a rejection on a fresh chain would be an uncaught page error.
+    clipEl.play().then(
+      () => {
+        if (mine !== clipSeq) return; // called off while play() was pending
+        clipEl.classList.add("is-shown");
+        clipStats.bursts += 1;
+        clipStats.lastAt = Date.now();
+      },
+      () => {}
+    );
+  }, startAt));
+  // Plain timers, never `ended`: a hidden <video> fires nothing, and the server caps clips at 3.5 s.
+  clipTimers.push(setTimeout(() => clipEl.classList.remove("is-shown"), startAt + CLIP_HOLD_MS));
+  clipTimers.push(setTimeout(stopClip, startAt + CLIP_HOLD_MS + CLIP_FADE_MS));
 }
 
 function runMap(plan, mean, W, H, total) {
@@ -812,6 +906,7 @@ export function journeyDay(text) {
 export function journeyStop() {
   if (!built) return;
   finishReveal();
+  stopClip();
   glStage?.rainStop();
   try { restAnim?.finish(); } catch { /* gone */ }
   restAnim = null;
@@ -850,6 +945,17 @@ function probe() {
       cleanup: cleanupTimer !== null
     },
     revealAnims: revealAnims.length,
+    // Diff `bursts` across samples: a single reading cannot tell quiet from dead.
+    clip: clipEl
+      ? {
+          src: clipEl.getAttribute("src"),
+          shown: clipEl.classList.contains("is-shown"),
+          attached: clipBox.isConnected,
+          armed: clipTimers.length > 0,
+          paused: clipEl.paused,
+          ...clipStats
+        }
+      : null,
     resting: restAnim?.playState === "running",
     running: running.length,
     nodes: rootEl?.querySelectorAll("*").length ?? 0
