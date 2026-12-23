@@ -1401,8 +1401,10 @@ window.CONFIG = {
     // scratches. Owner, 2026-12-23: "remove the streaks".
     // The drops stay on the glass behind a card instead (journey.js syncRain draws them over the
     // ground photograph, under the scrim). With no photograph on the wall there are no drops.
-    // Needs v3RainGlass. Off: the streaks as before, drops at depth 0 only. Rollback: -> false, then a HARD reload of the kiosk.
-    v3RainDropsOnly: false,
+    // Needs v3RainGlass. Off: the streaks as before, drops at depth 0 only.
+    // FLIPPED ON 2026-12-23 by the owner, from stills ("switch it on"). Suite 2841/0 with it off (badfc9f).
+    // Rollback: v3RainDropsOnly: false, then a HARD reload of the kiosk.
+    v3RainDropsOnly: true,
 
     // Cold glass (round 2, Phase E): mist on a humid morning (90%+), frost at or below
     // 8 °C, on the wall's edges over the journey photograph, clearing as the sun climbs
