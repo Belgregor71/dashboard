@@ -513,6 +513,9 @@ function syncGlass() {
    with no reveal in flight (a reveal ends by asking again). Shortcut: the drops leave the
    glass for the length of each exchange (~3 s every ten minutes), because the canvas
    lives in the top frame; upgrade if that is ever noticed. */
+// features.v3RainBold — larger, clearer drops, with a glint away from the words.
+const rainBold = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainBold);
+
 /* The ground photograph a card sits on (.photo), as the wall shows it: every shown <img>
    in paint order, each object-fit: cover in its own box (a diptych has two). */
 function composeGround(imgs, W, H) {
@@ -554,6 +557,7 @@ function syncRain() {
       host: ground[0].parentElement,
       key: `card|${ground.map((i) => i.src).join("|")}`,
       amount: parseFloat(root.style.getPropertyValue("--atmo-rain")) || 0.5,
+      bold: rainBold(), // no glint: a card's words can be anywhere
       photo: () => composeGround(ground, W, H)
     });
     return;
@@ -563,6 +567,8 @@ function syncRain() {
     before: frame.gradeEl ?? null,
     key: `${seq}|${night}`,
     amount: parseFloat(root.style.getPropertyValue("--atmo-rain")) || 0.5,
+    bold: rainBold(),
+    glint: night ? 0.5 : 1,
     photo: () => compose(frame, W, H, 1, night ? 0.72 : 1)
   });
 }

@@ -216,35 +216,53 @@ export function run({ host, before = null, from, to, ms, look = "print", dir = [
        weather clears them. */
 
 const RAIN_MAX = 40;
+const BOLD_MAX = 70; // v3RainBold; the buffers are sized for this one
 const RAIN_GAP_MS = 1000 / 15 - 4;
 const SLIDE_MAX_PX_S = 260;
 
+/* features.v3RainBold — drops the room can see from across it: larger, more of them, a darker
+   edge, a stronger lens, and a glint. A glint LIGHTENS, so it is drawn only in the band no
+   word sits in (GLINT_BAND, wall px of 1080: the memory's words end by 360, the date and
+   hour begin at 720 — the same boxes journey.js solveShades protects), and never on a card. */
+const BOLD_SCALE = 2.6;
+const GLINT_BAND = [380, 700];
+const GLINT_FADE = 40;
+
 const DROP_VERT = `
 attribute float aSize;
+attribute float aGlint;
 varying vec2 vC;
 varying float vS;
-void main() { vC = position.xy * 0.5 + 0.5; vS = aSize; gl_PointSize = aSize; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+varying float vG;
+void main() { vG = aGlint; vC = position.xy * 0.5 + 0.5; vS = aSize; gl_PointSize = aSize; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 const DROP_FRAG = `
 uniform sampler2D uPhoto;
 uniform vec2 uRes;
+uniform float uBold;
 varying vec2 vC;
 varying float vS;
+varying float vG;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   p.y = -p.y;
   // A drop sags: fuller below its middle than above.
-  vec2 q = vec2(p.x, p.y * (p.y < 0.0 ? 0.9 : 1.15));
+  // (Bold keeps the whole outline inside the point: at 0.9 the bottom edge is cut flat.)
+  vec2 q = vec2(p.x * mix(1.0, 1.08, uBold), p.y * (p.y < 0.0 ? mix(0.9, 1.0, uBold) : 1.15));
   float r = length(q);
   if (r > 1.0) discard;
   float z = sqrt(1.0 - r * r);
   // A lens: the picture around the drop, about 2.5x its size, upside down.
-  vec3 col = texture2D(uPhoto, vC - q * (vS * 1.25) / uRes).rgb;
-  col *= mix(0.62, 1.0, z);
+  vec3 col = texture2D(uPhoto, vC - q * (vS * mix(1.25, 2.2, uBold)) / uRes).rgb;
+  col *= mix(mix(0.62, 0.22, uBold), 1.0, z);
   // NEVER brighter than the photograph under this very pixel: the corner shades are solved
   // against the photograph, so a drop that lightened it could take the hour below 3:1
   // (the contrast sweep found 2.39:1 with a glint, 11-14). Drops darken or keep, only.
   col = min(col, texture2D(uPhoto, gl_FragCoord.xy / uRes).rgb);
+  // The sky in the drop: a highlight up and to the left, and its light pooled along the bottom.
+  float spot = 1.0 - smoothstep(0.12, 0.30, length((q - vec2(-0.32, 0.42)) * vec2(0.8, 1.2)));
+  float pool = smoothstep(0.55, 0.78, r) * (1.0 - smoothstep(0.80, 0.94, r)) * smoothstep(0.25, 0.85, -q.y / max(r, 0.001));
+  col += vG * (spot * 0.95 + pool * 0.50);
   float a = 1.0 - smoothstep(0.86, 1.0, r);
   gl_FragColor = vec4(col * a, a);
 }`;
@@ -252,6 +270,8 @@ void main() {
 let rainLive = null;   // { mesh, texture, key, W, H }
 let drops = [];        // { x, y, r, vy } in wall px, y down
 let rainAmount = 0.5;
+let rainScale = 1;     // BOLD_SCALE with v3RainBold
+let rainGlint = 0;     // 0..1, how bright a glint may be; 0 = drops only darken
 let rainTimer = null;
 let rainRaf = null;
 let rainLast = 0;
@@ -262,20 +282,31 @@ const gapMs = () => 9000 - 6000 * rainAmount;
 function spawn(n, W, H) {
   for (let i = 0; i < n; i++) {
     const big = Math.random() < 0.12;
-    drops.push({ x: Math.random() * W, y: Math.random() * H * 0.95, r: big ? 9 + Math.random() * 6 : 3 + Math.random() * 5, vy: 0 });
+    drops.push({ x: Math.random() * W, y: Math.random() * H * 0.95, r: rainScale * (big ? 9 + Math.random() * 6 : 3 + Math.random() * 5), vy: 0 });
   }
-  while (drops.length > RAIN_MAX) drops.shift(); // the oldest dries
+  while (drops.length > (rainScale > 1 ? BOLD_MAX : RAIN_MAX)) drops.shift(); // the oldest dries
+}
+
+/* Whole drop inside the band, easing in from its edges: a slider dims before it reaches a word. */
+function glintAt(d, H) {
+  if (!rainGlint) return 0;
+  const k = H / 1080;
+  const room = Math.min(d.y - d.r - GLINT_BAND[0] * k, GLINT_BAND[1] * k - d.y - d.r);
+  return rainGlint * Math.max(0, Math.min(1, room / (GLINT_FADE * k)));
 }
 
 function drawRain() {
   const { mesh, W, H } = rainLive;
+  const glint = mesh.geometry.attributes.aGlint;
   const pos = mesh.geometry.attributes.position;
   const size = mesh.geometry.attributes.aSize;
   drops.forEach((d, i) => {
     pos.array[i * 3] = (d.x / W) * 2 - 1;
     pos.array[i * 3 + 1] = 1 - (d.y / H) * 2;
     size.array[i] = d.r * 2;
+    glint.array[i] = glintAt(d, H);
   });
+  glint.needsUpdate = true;
   pos.needsUpdate = true;
   size.needsUpdate = true;
   mesh.geometry.setDrawRange(0, drops.length);
@@ -292,7 +323,7 @@ function slide(dt) {
     d.x += Math.sin(d.y * 0.03) * 0.4;
     drops = drops.filter((o) => {
       if (o === d || o.vy > 0 || Math.hypot(o.x - d.x, o.y - d.y) > d.r + o.r) return true;
-      d.r = Math.min(18, Math.hypot(d.r, o.r * 0.7));
+      d.r = Math.min(18 * rainScale, Math.hypot(d.r, o.r * 0.7));
       return false;
     });
   }
@@ -313,9 +344,9 @@ function rainLoop(now) {
 
 function burst() {
   rainTimer = setTimeout(burst, gapMs());
-  spawn(1 + Math.round(rainAmount * 3), rainLive.W, rainLive.H);
+  spawn((1 + Math.round(rainAmount * 3)) * (rainScale > 1 ? 2 : 1), rainLive.W, rainLive.H);
   if (Math.random() < 0.2 + 0.4 * rainAmount) {
-    const big = drops.filter((d) => d.vy === 0 && d.r >= 9).sort((a, b) => b.r - a.r)[0];
+    const big = drops.filter((d) => d.vy === 0 && d.r >= 9 * rainScale).sort((a, b) => b.r - a.r)[0];
     if (big) big.vy = 1;
   }
   drawRain();
@@ -330,14 +361,17 @@ function burst() {
  * `photo()` returns a wall-sized 2D canvas of the frame as the wall shows it; it is
  * only called when `key` changes (a new photograph, night coming on). Refused while
  * a transition holds the canvas: the caller asks again when the reveal ends.
+ * `bold` draws the larger, harder-edged drops; `glint` 0..1 lets them catch the light.
  *
  * @returns {boolean}
  */
-export function rain({ host, before = null, photo, key, amount = 0.5 }) {
+export function rain({ host, before = null, photo, key, amount = 0.5, bold = false, glint = 0 }) {
   rainAmount = Math.max(0, Math.min(1, Number(amount) || 0));
   if (!host || typeof photo !== "function" || live || globeLive || !ensure()) return false;
   if (rainLive && rainLive.key === key && canvas.parentNode === host) return true;
   rainStop();
+  rainScale = bold ? BOLD_SCALE : 1;
+  rainGlint = bold ? glint : 0;
   const src = photo();
   if (!src) return false;
   const W = src.width;
@@ -346,8 +380,9 @@ export function rain({ host, before = null, photo, key, amount = 0.5 }) {
   host.insertBefore(canvas, before);
   const tex = texture(src);
   const geo = new BufferGeometry();
-  geo.setAttribute("position", new BufferAttribute(new Float32Array(RAIN_MAX * 3), 3));
-  geo.setAttribute("aSize", new BufferAttribute(new Float32Array(RAIN_MAX), 1));
+  geo.setAttribute("position", new BufferAttribute(new Float32Array(BOLD_MAX * 3), 3));
+  geo.setAttribute("aSize", new BufferAttribute(new Float32Array(BOLD_MAX), 1));
+  geo.setAttribute("aGlint", new BufferAttribute(new Float32Array(BOLD_MAX), 1));
   const material = new ShaderMaterial({
     vertexShader: DROP_VERT,
     fragmentShader: DROP_FRAG,
@@ -355,13 +390,13 @@ export function rain({ host, before = null, photo, key, amount = 0.5 }) {
     premultipliedAlpha: true,
     depthTest: false,
     depthWrite: false,
-    uniforms: { uPhoto: { value: tex }, uRes: { value: new Vector2(W, H) } }
+    uniforms: { uPhoto: { value: tex }, uRes: { value: new Vector2(W, H) }, uBold: { value: bold ? 1 : 0 } }
   });
   const mesh = new Points(geo, material);
   mesh.frustumCulled = false;
   scene.add(mesh);
   rainLive = { mesh, texture: tex, key, W, H };
-  if (!drops.length) spawn(4 + Math.round(rainAmount * 8), W, H);
+  if (!drops.length) spawn((4 + Math.round(rainAmount * 8)) * (bold ? 2 : 1), W, H);
   drawRain();
   canvas.style.display = "block";
   rainTimer = setTimeout(burst, gapMs());

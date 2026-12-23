@@ -22,7 +22,7 @@ const at = (id) => ({ id, aspect: 1, localDateTime: "2019-07-06T09:00:00Z", city
 const STRIPES = svg(`<rect width="900" height="900" fill="#101010"/>` +
   Array.from({ length: 30 }, (_, i) => `<rect x="${i * 30}" width="15" height="900" fill="#f4f4f4"/>`).join(""));
 
-async function boot(page, { on, photos = PHOTOS, dropsOnly = false }) {
+async function boot(page, { on, photos = PHOTOS, dropsOnly = false, bold = false }) {
   const errors = [];
   const chunks = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -43,6 +43,7 @@ async function boot(page, { on, photos = PHOTOS, dropsOnly = false }) {
         `\nwindow.CONFIG.features.v3PhotoTransitions = false;` +
         `\nwindow.CONFIG.features.v3JourneyGlobe = false;` +
         `\nwindow.CONFIG.features.v3RainDropsOnly = ${dropsOnly};` +
+        `\nwindow.CONFIG.features.v3RainBold = ${bold};` +
         `\nwindow.CONFIG.features.v3RainGlass = ${on};\n`
     });
   });
@@ -293,4 +294,69 @@ test("an exchange mid-rain carries the drops onto the new photograph", async ({ 
   expect(after.slot).not.toBe(slot0);
   expect((await rainState(page)).memory).toEqual({ geometries: 1, textures: 1 });
   expect(errors).toEqual([]);
+});
+
+/* features.v3RainBold: bigger drops, and a glint that LIGHTENS. The shades under the words
+   were solved against the dry photograph, so light is allowed only in the band no word sits
+   in (y 380-700), never above or below it, and nowhere at all behind a card. */
+async function wetAgainstDry(page, { bold, depth = 0 }) {
+  await boot(page, { on: true, dropsOnly: true, bold, photos: { "s-1": STRIPES, "s-2": STRIPES } });
+  await expect.poll(() => page.evaluate(() => typeof window.__journey().transition), { timeout: 10_000 }).toBe("object");
+  await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" +
+    // Only the photograph and its drops: the words and shades come and go between the two shots.
+    " body * { visibility: hidden !important; } " + (depth ? ".photo, .photo *" : ".journey__frame.is-top, .journey__frame.is-top *") + " { visibility: visible !important; }" });
+  // The 30 s rest ease is WAAPI, so the style above does not stop it; the drops' copy is of its END.
+  await page.evaluate(() => document.getAnimations().forEach((x) => x.finish()));
+  if (depth) await page.evaluate((d) => window.__setDepth(d, "spec"), depth);
+  await page.evaluate(() => { let i = 0; Math.random = () => ((i++ * 0.7548776662) % 1); });
+  await startRain(page);
+  if (depth) await expect.poll(() => page.evaluate(() => Boolean(document.querySelector(".photo > .journey__gl")))).toBe(true);
+  // Past the bold cap's half, so drops lie in every band.
+  await expect.poll(async () => (await rainState(page)).drops, { timeout: 25_000 }).toBeGreaterThan(bold ? 40 : 18);
+  const wet = await page.screenshot();
+  await page.evaluate(() => window.__v3Atmo.force({ rain: null }));
+  await expect.poll(async () => (await rainState(page)).on).toBe(false);
+  const dry = await page.screenshot();
+  const d = await page.evaluate(async ([a, b]) => {
+    const px = async (str) => {
+      const i = await createImageBitmap(await (await fetch("data:image/png;base64," + str)).blob());
+      const x = new OffscreenCanvas(i.width, i.height).getContext("2d");
+      x.drawImage(i, 0, 0);
+      return x.getImageData(0, 0, i.width, i.height).data;
+    };
+    const [p, q] = [await px(a), await px(b)];
+    const out = { band: 0, words: 0, darkBand: 0, darkWords: 0, touched: 0 };
+    for (let i = 0; i < p.length; i += 4) {
+      const y = Math.floor(i / 4 / 1920);
+      const v = q[i + 1] - p[i + 1];
+      const k = y >= 380 && y <= 700 ? "band" : "words";
+      const dk = k === "band" ? "darkBand" : "darkWords";
+      if (v > out[k]) out[k] = v;
+      if (-v > out[dk]) out[dk] = -v;
+      if (Math.abs(v) > 12) out.touched += 1;
+    }
+    return out;
+  }, [dry.toString("base64"), wet.toString("base64")]);
+  return d;
+}
+
+test("v3RainBold ON: drops glint in the clear band and never lighten the ground the words sit on", async ({ page }) => {
+  const d = await wetAgainstDry(page, { bold: true });
+  expect(d.darkWords, JSON.stringify(d)).toBeGreaterThan(30); // drops ARE over the word bands
+  expect(d.band, JSON.stringify(d)).toBeGreaterThan(80);
+  expect(d.words, JSON.stringify(d)).toBeLessThan(12);
+});
+
+test("v3RainBold ON behind a card: bigger drops, and no glint anywhere", async ({ page }) => {
+  const d = await wetAgainstDry(page, { bold: true, depth: 1 });
+  expect(d.darkBand, JSON.stringify(d)).toBeGreaterThan(30);
+  expect(d.touched, JSON.stringify(d)).toBeGreaterThan(8000);
+  expect(Math.max(d.band, d.words), JSON.stringify(d)).toBeLessThan(12);
+});
+
+test("v3RainBold OFF: the small drops, no glint", async ({ page }) => {
+  const d = await wetAgainstDry(page, { bold: false });
+  expect(Math.max(d.darkBand, d.darkWords), JSON.stringify(d)).toBeGreaterThan(30);
+  expect(d.touched, JSON.stringify(d)).toBeLessThan(8000);
+  expect(Math.max(d.band, d.words), JSON.stringify(d)).toBeLessThan(12);
 });

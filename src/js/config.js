@@ -1406,6 +1406,12 @@ window.CONFIG = {
     // Rollback: v3RainDropsOnly: false, then a HARD reload of the kiosk.
     v3RainDropsOnly: true,
 
+    // Bolder droplets: 2.6x the size, twice as many, a darker edge, a stronger lens, and a glint in the
+    // band of the photograph no word sits in (never behind a card). Owner, 2026-12-23: "really
+    // hard to see even during the day". Drawn by journey-stage.js. Needs v3RainGlass.
+    // Off: the drops exactly as before. Rollback: -> false, then a HARD reload of the kiosk.
+    v3RainBold: false,
+
     // Cold glass (round 2, Phase E): mist on a humid morning (90%+), frost at or below
     // 8 °C, on the wall's edges over the journey photograph, clearing as the sun climbs
     // (gone by 10° altitude). One static SVG layer (src/v3/assets/glass-*.svg) under the
