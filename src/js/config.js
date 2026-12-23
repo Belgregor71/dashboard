@@ -1409,8 +1409,10 @@ window.CONFIG = {
     // Bolder droplets: 2.6x the size, twice as many, a darker edge, a stronger lens, and a glint in the
     // band of the photograph no word sits in (never behind a card). Owner, 2026-12-23: "really
     // hard to see even during the day". Drawn by journey-stage.js. Needs v3RainGlass.
-    // Off: the drops exactly as before. Rollback: -> false, then a HARD reload of the kiosk.
-    v3RainBold: false,
+    // Off: the drops exactly as before.
+    // FLIPPED ON 2026-12-23 by the owner, from stills. Suite 2844/0 with it off (d74dacd).
+    // Rollback: v3RainBold: false, then a HARD reload of the kiosk.
+    v3RainBold: true,
 
     // Cold glass (round 2, Phase E): mist on a humid morning (90%+), frost at or below
     // 8 °C, on the wall's edges over the journey photograph, clearing as the sun climbs
