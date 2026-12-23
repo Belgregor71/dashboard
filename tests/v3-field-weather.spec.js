@@ -64,7 +64,8 @@ async function bootV3(page, flags, { weather = reading(), at = MIDDAY } = {}) {
    the weather is drawn only by the lifted program. */
 // v3FieldSky off: no photo is stubbed, and its 2.2 gain at depth 0 is not what these
 // thresholds were measured at (v3-field-sky owns that).
-const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldRender: true, v3FieldSky: false };
+// v3RainDropsOnly off: the ONE-rain case needs the pane's streaks to exist.
+const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldRender: true, v3FieldSky: false, v3RainDropsOnly: false };
 const ON = { ...PLAIN, v3FieldWeather: true };
 const OFF = { ...PLAIN, v3FieldWeather: false };
 
@@ -122,7 +123,7 @@ test("flag ON: the v4 program compiles and the weather tier is live", async ({ p
   const s = await page.evaluate(stats);
   // A GLSL error drops the wall to canvas 2D silently, so "still webgl2" IS the compile check.
   expect(s.backend, "the v4 shader failed to compile").toBe("webgl2");
-  expect(s.shader).toBe(6);
+  expect(s.shader).toBe(7);
   expect(s.weather).toBe(1);
   expect(errors).toEqual([]);
 });
@@ -204,6 +205,17 @@ test("rain follows the READING and the FLAG — streaks with both, none without 
   const floor = Math.max(dryR, offR);
   expect(wet, `rain drew no streaks (dry ${dryR.toFixed(2)}, off ${offR.toFixed(2)})`).toBeGreaterThan(floor * 3);
   expect(Math.abs(offR - dryR), `the flag off still drew rain (wet ${wet.toFixed(2)})`).toBeLessThan(wet / 4);
+});
+
+/* features.v3RainDropsOnly: the droplets are the only rain. The reading still lands and the
+   weather tier stays on (stars, lightning, the grey), but no line falls and no frame is paid
+   for one. The control for "a line WOULD have been seen" is the test above. */
+test("v3RainDropsOnly: it rains, the sky draws no falling lines, and the cap stays at the sky's own", async ({ page }) => {
+  await bootV3(page, { ...ON, v3RainDropsOnly: true }, { weather: HEAVY });
+  await page.waitForFunction(() => window.__substrate().rain > 0.5);
+  expect(await page.evaluate(stats)).toMatchObject({ weather: 1, streaks: 0, capMs: LIFT_FRAME_MS });
+  // Measured 2026-10-10: dry max 0.225, heavy rain min 0.62 (see streakiness).
+  expect(await streakiness(page, 5)).toBeLessThan(0.4);
 });
 
 /* The lean. Two 1-px rows 24 px apart; along a streak, the lower row is the

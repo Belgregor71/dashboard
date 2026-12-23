@@ -55,7 +55,7 @@ async function boot(page, on) {
     await route.fulfill({
       response: res,
       body: (await res.text()) +
-        `\nwindow.CONFIG.features.v3AtmoOverlay = ${on};\nwindow.CONFIG.features.v3FieldMat = false;\n`
+        `\nwindow.CONFIG.features.v3AtmoOverlay = ${on};\nwindow.CONFIG.features.v3FieldMat = false;\nwindow.CONFIG.features.v3RainDropsOnly = false;\n`
     });
   });
   await page.goto("/v3/");

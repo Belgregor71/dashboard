@@ -142,7 +142,9 @@ async function boot(page, on = []) {
      clock, ~85 ms a lifted draw in SwiftShader. HYPOTHESIS, not probed.) */
   const lines = ["window.CONFIG.features.v3AtmoOverlay = true;", "window.CONFIG.features.v3FieldWeather = false;",
     // The journey hides the overlay at depth 0 (no rain over the photograph): pinned off so the effects are measurable.
-    "window.CONFIG.features.v3MemoryJourney = false;"];
+    "window.CONFIG.features.v3MemoryJourney = false;",
+    // The streaks are what this file measures: the rollback path, whatever the default.
+    "window.CONFIG.features.v3RainDropsOnly = false;"];
   for (const [k, name] of Object.entries(FLAG_NAMES)) lines.push(`window.CONFIG.features.${name} = ${on.includes(k)};`);
   await page.route("**/js/config.js", async (route) => {
     const res = await route.fetch({ maxRetries: 3 });

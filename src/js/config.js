@@ -1395,6 +1395,15 @@ window.CONFIG = {
     // (rain-gate.cjs), owner's eye not yet. Rollback: -> false, then a HARD reload of the kiosk.
     v3RainGlass: true,
 
+    // Droplets are the wall's only rain. The overlay's tiled streaks (src/v3/atmo/overlay.js
+    // __rain) are never built, and the field greys but draws no falling lines (gl.js uStreaks).
+    // With a card up the tiled ones moved for 6-8 s, then hung frozen for 45-240 s as white
+    // scratches. Owner, 2026-12-23: "remove the streaks".
+    // The drops stay on the glass behind a card instead (journey.js syncRain draws them over the
+    // ground photograph, under the scrim). With no photograph on the wall there are no drops.
+    // Needs v3RainGlass. Off: the streaks as before, drops at depth 0 only. Rollback: -> false, then a HARD reload of the kiosk.
+    v3RainDropsOnly: false,
+
     // Cold glass (round 2, Phase E): mist on a humid morning (90%+), frost at or below
     // 8 °C, on the wall's edges over the journey photograph, clearing as the sun climbs
     // (gone by 10° altitude). One static SVG layer (src/v3/assets/glass-*.svg) under the

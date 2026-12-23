@@ -181,7 +181,9 @@ function readEffects() {
     lightning: flag("v3AtmoLightning"),
     textures: flag("v3AtmoTextures"),
     nightSky: flag("v3AtmoNightSky"),
-    rainEpisodes: flag("v3AtmoRainEpisodes")
+    streaks: !flag("v3RainDropsOnly"),
+    // Bursts pace the streaks: with none on the glass there is nothing to time.
+    rainEpisodes: flag("v3AtmoRainEpisodes") && !flag("v3RainDropsOnly")
   };
 }
 
@@ -503,7 +505,7 @@ export function initAtmosphereFx() {
   renderer = r;
   effects = readEffects();
   document.documentElement.dataset.atmo = r.name;
-  r.mount?.({ nightSky: effects.nightSky, textures: effects.textures });
+  r.mount?.({ nightSky: effects.nightSky, textures: effects.textures, streaks: effects.streaks });
 
   /* Only on the slice's IDENTITY: context-feed replaces the object only when a
      field changes, and presence pushes the store every minute for its own

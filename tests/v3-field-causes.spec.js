@@ -112,7 +112,7 @@ async function bootV3(page, flags, { weather = reading(), at }) {
 // Mat off: this file measures the SKY, not the ink guard (v3-field-mat owns that).
 // v3FieldSky off: no photo is stubbed, and its 2.2 gain at depth 0 is not what the
 // moon's thresholds were measured at (v3-field-sky owns that).
-const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldRender: true, v3FieldWeather: false, v3FieldSky: false };
+const PLAIN = { v3FieldMat: false, v3SubstrateCoveredPause: false, v3FieldRender: true, v3FieldWeather: false, v3FieldSky: false, v3RainDropsOnly: false };
 const ON = { ...PLAIN, v3FieldCauses: true };
 const OFF = { ...PLAIN, v3FieldCauses: false };
 const stats = () => window.__substrate();
@@ -132,7 +132,7 @@ test("flag ON compiles v5 and the tier is live — and it NEEDS the lift", async
   const unlifted = await p2.evaluate(stats);
   await ctx.close();
   expect(on.backend, "the v5 shader failed to compile — the wall would drop to 2D").toBe("webgl2");
-  expect(on.shader).toBe(6);
+  expect(on.shader).toBe(7);
   expect(on.causes).toBe(1);
   expect(unlifted.causes, "causes on the v2 program: a tier the shader cannot draw").toBe(0);
   expect(errors).toEqual([]);

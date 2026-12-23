@@ -40,6 +40,8 @@ import { gradePixel, transitionLook, glassPixel } from "./journey-grade.js";
 const transitionsOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3PhotoTransitions);
 // features.v3RainGlass — drops on the glass while it rains, on the same canvas. Read per call.
 const rainOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainGlass);
+// features.v3RainDropsOnly — the drops stay on the glass while a card is up. Read per call.
+const rainOnCards = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainDropsOnly);
 // features.v3JourneyGlobe — an overseas memory flies in on a globe, on the same canvas. Read per call.
 const globeOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3JourneyGlobe);
 const motionOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3JourneyMotion);
@@ -511,18 +513,51 @@ function syncGlass() {
    with no reveal in flight (a reveal ends by asking again). Shortcut: the drops leave the
    glass for the length of each exchange (~3 s every ten minutes), because the canvas
    lives in the top frame; upgrade if that is ever noticed. */
+/* The ground photograph a card sits on (.photo), as the wall shows it: every shown <img>
+   in paint order, each object-fit: cover in its own box (a diptych has two). */
+function composeGround(imgs, W, H) {
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  for (const img of imgs) {
+    const b = img.getBoundingClientRect();
+    const [px, py] = getComputedStyle(img).objectPosition.split(" ").map((v) => parseFloat(v) / 100);
+    const s = Math.max(b.width / img.naturalWidth, b.height / img.naturalHeight);
+    const sw = b.width / s;
+    const sh = b.height / s;
+    ctx.drawImage(img, (img.naturalWidth - sw) * px, (img.naturalHeight - sh) * py, sw, sh, b.x, b.y, b.width, b.height);
+  }
+  return c;
+}
+
 function syncRain() {
   if (!built || (!rainOn() && !glStage?.state().rain.on)) return;
   if (!glStage) { loadGl(); return; }
   const root = docRoot();
   const raining = root.dataset.atmoRaining === "1";
   const frame = frames[top];
-  const want = rainOn() && raining && (root.dataset.depth ?? "0") === "0" && root.dataset.panelDark !== "1" &&
-    !revealTimer && !reducedMotion() && frame?.fit && frame.el.classList.contains("is-shown");
+  const card = (root.dataset.depth ?? "0") !== "0";
+  // Behind a card the journey is hidden and the ground photograph shows: the drops go there,
+  // under the scrim and every word. A drop only ever darkens, so the scrim's contrast holds.
+  const ground = card && rainOnCards()
+    ? [...document.querySelectorAll('.photo img[data-shown="1"]')].filter((i) => i.naturalWidth > 0) : [];
+  const want = rainOn() && raining && root.dataset.panelDark !== "1" && !revealTimer && !reducedMotion() &&
+    (card ? ground.length > 0 : frame?.fit && frame.el.classList.contains("is-shown"));
   if (!want) { glStage.rainStop({ dry: !raining }); return; }
   const night = root.dataset.night === "1";
   const W = window.innerWidth || 1920;
   const H = window.innerHeight || 1080;
+  if (card) {
+    glStage.rain({
+      host: ground[0].parentElement,
+      key: `card|${ground.map((i) => i.src).join("|")}`,
+      amount: parseFloat(root.style.getPropertyValue("--atmo-rain")) || 0.5,
+      photo: () => composeGround(ground, W, H)
+    });
+    return;
+  }
   glStage.rain({
     host: frame.el,
     before: frame.gradeEl ?? null,

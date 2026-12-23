@@ -22,7 +22,7 @@ const at = (id) => ({ id, aspect: 1, localDateTime: "2019-07-06T09:00:00Z", city
 const STRIPES = svg(`<rect width="900" height="900" fill="#101010"/>` +
   Array.from({ length: 30 }, (_, i) => `<rect x="${i * 30}" width="15" height="900" fill="#f4f4f4"/>`).join(""));
 
-async function boot(page, { on, photos = PHOTOS }) {
+async function boot(page, { on, photos = PHOTOS, dropsOnly = false }) {
   const errors = [];
   const chunks = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -42,6 +42,7 @@ async function boot(page, { on, photos = PHOTOS }) {
         `\nwindow.CONFIG.features.v3GoldenHour = false;` +
         `\nwindow.CONFIG.features.v3PhotoTransitions = false;` +
         `\nwindow.CONFIG.features.v3JourneyGlobe = false;` +
+        `\nwindow.CONFIG.features.v3RainDropsOnly = ${dropsOnly};` +
         `\nwindow.CONFIG.features.v3RainGlass = ${on};\n`
     });
   });
@@ -68,6 +69,57 @@ const rainState = (page) => page.evaluate(() => {
 async function startRain(page, level = "heavy") {
   await page.evaluate((rain) => window.__v3Atmo.force({ rain }), level);
   await expect.poll(async () => (await rainState(page))?.on ?? false, { timeout: 10_000 }).toBe(true);
+}
+
+/* features.v3RainDropsOnly: with a card up (depth 1) the overlay's streaks used to take
+   over from the drops. ON the streaks are never built and the drops move onto the ground
+   photograph behind the card; OFF is the rollback: streaks, and no drops. */
+for (const dropsOnly of [true, false]) {
+  test(`v3RainDropsOnly ${dropsOnly ? "ON: drops and no streaks behind a card" : "OFF: streaks and no drops behind a card"}`, async ({ page }) => {
+    const { errors } = await boot(page, { on: true, dropsOnly });
+    await startRain(page);
+    expect((await rainState(page)).drops, "no drops on the photograph").toBeGreaterThan(0);
+    await page.evaluate(() => window.__setDepth(1, "spec"));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.depth)).toBe("1");
+    const r = await page.evaluate(() => {
+      const host = document.querySelector(".atmo-overlay");
+      const streaks = host?.querySelector(".atmo-overlay__rain");
+      return {
+        raining: document.documentElement.dataset.atmoRaining ?? null,
+        host: host ? getComputedStyle(host).display : null,
+        children: [...(host?.children ?? [])].map((e) => e.className),
+        streaks: streaks ? getComputedStyle(streaks).display : null,
+        lanes: Object.keys(window.__v3Atmo().lanes)
+      };
+    });
+    // It IS raining and the overlay IS up: the missing streaks are the flag's doing.
+    expect(r.raining).toBe("1");
+    expect(r.host).toBe("block");
+    expect(r.children).toContain("atmo-overlay__warm");
+    expect(r.children).toContain("atmo-overlay__flash");
+    expect(r.streaks).toBe(dropsOnly ? null : "block");
+    expect(r.lanes.includes("rain"), "the burst timer").toBe(!dropsOnly);
+    await expect.poll(async () => (await rainState(page)).on, { timeout: 5_000 }).toBe(dropsOnly);
+    if (dropsOnly) {
+      // Drawn on the ground photograph, one texture, and the soak's leak metric still reads 1 layer.
+      const g = await page.evaluate(() => {
+        const c = document.querySelector(".journey__gl");
+        const b = c.getBoundingClientRect();
+        return { parent: c.parentElement.className, display: getComputedStyle(c).display, w: b.width, h: b.height, layers: window.__ground().layers };
+      });
+      expect(g).toEqual({ parent: "photo", display: "block", w: 1920, h: 1080, layers: 1 });
+      expect((await rainState(page)).memory).toEqual({ geometries: 1, textures: 1 });
+      expect((await rainState(page)).drops).toBeGreaterThan(0);
+      // Back to the photograph: the drops go home. Dry: everything is let go.
+      await page.evaluate(() => window.__setDepth(0, "spec"));
+      await expect.poll(() => page.evaluate(() => Boolean(document.querySelector(".journey__frame.is-top > .journey__gl"))), { timeout: 5_000 }).toBe(true);
+      await page.evaluate(() => window.__setDepth(2, "spec"));
+      await expect.poll(() => page.evaluate(() => Boolean(document.querySelector(".photo > .journey__gl"))), { timeout: 5_000 }).toBe(true);
+      await page.evaluate(() => window.__v3Atmo.force({ rain: null }));
+      await expect.poll(() => rainState(page), { timeout: 5_000 }).toMatchObject({ on: false, drops: 0, memory: { geometries: 0, textures: 0 } });
+    }
+    expect(errors).toEqual([]);
+  });
 }
 
 test("flag OFF: rain on the wall makes no canvas and never fetches the chunk", async ({ page }) => {
@@ -170,6 +222,42 @@ test("a drop never lightens the wall: the words keep the contrast their shades w
   // The drops are THERE (something darkened) before "nothing lightened" means anything.
   expect(d.darker, JSON.stringify(d)).toBeGreaterThan(30);
   // A glint or a lens over a brighter patch is >80; resampling noise is a few units.
+  expect(d.lighter, JSON.stringify(d)).toBeLessThan(12);
+});
+
+/* The words behind which the drops now sit were solved against the photograph: a drop may
+   darken it, never lighten it. Everything but the photograph and its drops is hidden. */
+test("behind a card a drop darkens the ground photograph and never lightens it", async ({ page }) => {
+  await boot(page, { on: true, dropsOnly: true, photos: { "p-1": STRIPES } });
+  await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; } body > :not(.photo) { visibility: hidden !important; } .photo, .photo * { visibility: visible !important; }" });
+  await page.evaluate(() => window.__setDepth(1, "spec"));
+  await startRain(page);
+  await expect.poll(() => page.evaluate(() => Boolean(document.querySelector(".photo > .journey__gl")))).toBe(true);
+  const wet = await page.screenshot();
+  await page.evaluate(() => window.__v3Atmo.force({ rain: null }));
+  await expect.poll(async () => (await rainState(page)).on).toBe(false);
+  const dry = await page.screenshot();
+  const d = await page.evaluate(async ([a, b]) => {
+    const px = async (s) => {
+      const i = await createImageBitmap(await (await fetch("data:image/png;base64," + s)).blob());
+      const x = new OffscreenCanvas(i.width, i.height).getContext("2d");
+      x.drawImage(i, 0, 0);
+      return x.getImageData(0, 0, i.width, i.height).data;
+    };
+    const [p, q] = [await px(a), await px(b)];
+    let lighter = 0, darker = 0, bright = 0;
+    for (let i = 0; i < p.length; i += 4) {
+      const v = q[i + 1] - p[i + 1];
+      if (v > lighter) lighter = v;
+      if (-v > darker) darker = -v;
+      if (p[i + 1] > 200) bright += 1;
+    }
+    return { lighter, darker, bright };
+  }, [dry.toString("base64"), wet.toString("base64")]);
+  // The striped photograph is really on screen, and the drops really are on it.
+  expect(d.bright, JSON.stringify(d)).toBeGreaterThan(100_000);
+  expect(d.darker, JSON.stringify(d)).toBeGreaterThan(30);
+  // Resampling is a few units; a lens over the wrong stripe is ~200.
   expect(d.lighter, JSON.stringify(d)).toBeLessThan(12);
 });
 

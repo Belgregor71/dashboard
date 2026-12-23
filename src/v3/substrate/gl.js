@@ -39,6 +39,8 @@
        (live sample 47/255 mid-panel at 09:00). A gain before the ink guard, so
        the guarded word zones stay as dark as they were measured. At 1 the v5
        program runs unchanged.
+   v7 (2026-12-23): uStreaks, for v3RainDropsOnly. At 0 the falling lines are not
+       drawn; the sky still greys with the reading. At 1 the v6 program runs unchanged.
 
    ⚠ THE 480x270 ARGUMENT ABOVE WAS RIGHT ON A PI AND IS WRONG ON THE G11.
    Stage 0 measured it: 480x270 -> 1920x1080 at the same frame cap costs +0.4
@@ -47,7 +49,7 @@
    program has almost no detail for the extra pixels to resolve.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-export const SHADER_VERSION = 6;
+export const SHADER_VERSION = 7;
 
 /* The backing store per render tier. Base is the store that was measured and
    shipped; lifted is the panel. Exported so the fallback path can put a cloned
@@ -141,6 +143,7 @@ uniform float uSunAz;
 uniform vec2  uWind;
 uniform float uCloud;
 uniform float uRain;
+uniform float uStreaks;  // 1 = draw the falling lines, 0 = grey sky only (v3RainDropsOnly)
 uniform float uInkGuard;
 uniform float uLift;
 uniform float uWeather;
@@ -373,7 +376,7 @@ void main(){
 
   if (uLift > 0.5) {
     col = liftedSky(uv, drift, sunPos);
-    if (uWeather > 0.5 && uRain > 0.02) {
+    if (uWeather > 0.5 && uStreaks > 0.5 && uRain > 0.02) {
       float streaks = rainSheet(uv, 0.0) + rainSheet(uv, 1.0) + rainSheet(uv, 2.0);
       float light = 0.10 + 0.08 * smoothstep(-0.05, 0.45, uSunAlt);
       col += vec3(0.62, 0.68, 0.78) * streaks * light;
@@ -441,7 +444,7 @@ const DEFAULTS = {
   sunAlt: 0, sunAz: 0, wind: [0, 0], cloud: 0.3, rain: 0, inkGuard: 0, lift: 0, weather: 0,
   // Stage 3 causes: unknown by default, and unknown means no effect.
   causes: 0, gust: 0, humid: -1, moon: [0, 0, -1],
-  exposure: 1
+  exposure: 1, streaks: 1
 };
 
 export function createGlSubstrate(canvas) {
@@ -485,7 +488,7 @@ export function createGlSubstrate(canvas) {
 
   const U = {};
   for (const n of ["uRes", "uTime", "uSunAlt", "uSunAz", "uWind", "uCloud", "uRain", "uInkGuard", "uLift",
-    "uWeather", "uStrike", "uStrikePos", "uCauses", "uGust", "uSurge", "uDriftT", "uHumid", "uMoon", "uExposure"]) {
+    "uWeather", "uStrike", "uStrikePos", "uCauses", "uGust", "uSurge", "uDriftT", "uHumid", "uMoon", "uExposure", "uStreaks"]) {
     U[n] = gl.getUniformLocation(prog, n);
   }
 
@@ -529,8 +532,10 @@ export function createGlSubstrate(canvas) {
      moving() and FRAME_MS, and one predicate in two places beats a new module
      in V3's import closure for two lines.) */
   const stillness = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
+  // Rain earns frames only while something falls (v3RainDropsOnly draws none).
+  const fallingRain = () => (causes.streaks ? causes.rain : 0);
   const moving = () => !stillness?.matches
-    && (causes.rain > 0.02 || Math.hypot(causes.wind[0], causes.wind[1]) > 0.05);
+    && (fallingRain() > 0.02 || Math.hypot(causes.wind[0], causes.wind[1]) > 0.05);
 
   /* The weather is drawn only by the lifted program, so both must be on. */
   const weatherOn = () => Boolean(causes.lift && causes.weather);
@@ -565,6 +570,7 @@ export function createGlSubstrate(canvas) {
     gl.uniform2f(U.uWind, causes.wind[0], causes.wind[1]);
     gl.uniform1f(U.uCloud, causes.cloud);
     gl.uniform1f(U.uRain, causes.rain);
+    gl.uniform1f(U.uStreaks, causes.streaks ? 1 : 0);
     gl.uniform1f(U.uInkGuard, causes.inkGuard);
     gl.uniform1f(U.uLift, causes.lift ? 1 : 0);
     /* Stage 3 causes (v3FieldCauses), on the lifted program only. The drift's
@@ -599,7 +605,7 @@ export function createGlSubstrate(canvas) {
   let paused = false;
 
   const capMs = (now) => frameMsFor({
-    lift: causes.lift, weather: weatherOn(), rain: causes.rain, striking: striking(now)
+    lift: causes.lift, weather: weatherOn(), rain: fallingRain(), striking: striking(now)
   });
 
   function loop(now) {
@@ -684,7 +690,7 @@ export function createGlSubstrate(canvas) {
     stats: () => ({
       frames, seconds: (performance.now() - t0) / 1000, animating: raf !== null, paused,
       inkGuard: causes.inkGuard, exposure: causes.exposure, lift: causes.lift ? 1 : 0, store: [canvas.width, canvas.height],
-      shader: SHADER_VERSION, weather: weatherOn() ? 1 : 0, causes: causesOn() ? 1 : 0,
+      shader: SHADER_VERSION, weather: weatherOn() ? 1 : 0, rain: causes.rain, streaks: causes.streaks ? 1 : 0, causes: causesOn() ? 1 : 0,
       gust: causesOn() ? causes.gust : 0, humid: causesOn() ? causes.humid : -1, moon: causes.moon, driftT,
       /* When driftT was last advanced — the last DRAW, not now. `seconds` is
          read at call time, so comparing driftT to it measures how stale the

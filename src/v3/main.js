@@ -428,6 +428,8 @@ function pushCauses() {
      lightning drawn by the lifted program, each on its own cause's frame cap.
      Needs the lift — the substrate draws none of it on the v2 program. */
   weather: flag("v3FieldWeather") ? 1 : 0,
+  // Droplets are the only rain (features.v3RainDropsOnly): grey the sky, draw no falling lines.
+  streaks: flag("v3RainDropsOnly") ? 0 : 1,
   /* Stage 3 (features.v3FieldCauses): gusts, the moon, humidity — owner-scoped
      to exactly those three. Needs the lift, like the weather tier. */
   causes: flag("v3FieldCauses") ? 1 : 0 });

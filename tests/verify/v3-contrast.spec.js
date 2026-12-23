@@ -345,6 +345,7 @@ const PINNED_FLAGS = {
   groundMemories: true,
   v3Archive: false,
   v3AtmoOverlay: true,
+  v3RainDropsOnly: false, // streaks ON: the busier ground, so the stricter measurement
   v3AtmoAccent: true,
   v3AtmoTextures: true,
   /* The sun-dimmed hour (2026-09-14). Night pins the sun below -18°, which is

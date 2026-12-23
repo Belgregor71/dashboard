@@ -102,12 +102,15 @@ export const overlay = {
     host = document.createElement("div");
     host.className = "atmo-overlay";
     host.setAttribute("aria-hidden", "true");
-    const rain = child("atmo-overlay__rain");
-    const tex = rainTexture();
-    if (tex) rain.style.backgroundImage = `url(${tex})`;
     const layers = [child("atmo-overlay__warm")];
     if (opts.textures) layers.push(child("atmo-overlay__texture"), child("atmo-overlay__fog"), child("atmo-overlay__heat"));
-    layers.push(rain, child("atmo-overlay__flash"));
+    if (opts.streaks !== false) {
+      const rain = child("atmo-overlay__rain");
+      const tex = rainTexture();
+      if (tex) rain.style.backgroundImage = `url(${tex})`;
+      layers.push(rain);
+    }
+    layers.push(child("atmo-overlay__flash"));
     host.append(...layers);
     document.body.appendChild(host);
 
