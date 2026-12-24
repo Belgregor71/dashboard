@@ -129,6 +129,59 @@ session handover.
 - **Amber Case, "The ambient revolution"** (IDEO Edges, 2025-10-21) — success measured as
   *less mental effort, not more interaction*; degrade by hiding a lane, not by showing an error.
 
+## Scan 2026-12-07 — round 4
+
+A web sweep of the watched sources for what is new since round 3 (2026-11-08), run as four
+parallel research passes (HA release notes; voice/vision GitHub releases; Immich and
+dashboard/display sources; Alexa+/Gemini for Home/Hacker News). **Several hosts refused
+direct fetch from this sandbox** — home-assistant.io's full pages, immich.app, hawksley.org,
+releasebot.io, hearthdisplay.com, aboutamazon.com, support.google.com, hn.algolia.com/
+hn.svelte.dev — those sources were read via search-engine snippets only, which is weaker than
+the primary page, and that is flagged per item below rather than silently skipped. All GitHub
+releases pages fetched directly without issue. Nothing here meets any DECLINED row's reopen
+condition (checked against all of them, including k2-fsa OmniVoice's Vulkan-RTF condition and
+round 2 #4's "hardware is awake" condition — both still not met, see below), and round 2's
+three "not needed" rows (#5, #7, #10) and deferred row (#2) are unchanged. Quiet month: two
+CANDIDATEs, both because the ADOPTED occasion-aware archive (round 2 #9, `IMMICH_OCCASIONS`)
+sits directly on Immich's API surface and Immich shipped twice in the window.
+
+### CANDIDATE (round 4, ranked)
+
+| # | Item | Link | Why it could matter here | Measure first |
+|---|---|---|---|---|
+| 1 | **Immich v3.4.0 → v4.0.0-rc.1, held against `IMMICH_OCCASIONS`** | v3.4.0 (2026-11-10), v3.4.1/v3.4.2 patches, v4.0.0-rc.0/rc.1 (2026-12-04/07) — https://github.com/immich-app/immich/releases | `IMMICH_OCCASIONS` (round 2 #9, LIVE 2026-10-24) reads `personIds` search and each person's `birthDate`. The v4.0.0-rc notes list **"strict birthdate validation"** and helmet (HTTP security headers) on by default as breaking changes. If strict validation rejects any of the 10 people currently carrying a `birthDate`, the occasion pool silently loses members; the helmet default could affect how the dashboard's own fetch calls hit the NAS API. v3.4.0 also adds JPEG XL support and workflow OCR triggers, neither read by this wall. All of this is from release-note text only — **UNVERIFIED**, not independently tested | Round 2 found the NAS on Immich 3.1.0 (2026-10-24) — re-check its current version first. Before taking v3.4.x (stable) or any v4, re-run round 2's #9 dry run: pull `birthDate` for the same 10 people on the new version and diff against the known list. Do not take v4 while it is still an RC |
+| 2 | **ImmichFrame v1.0.40.0 — birthday/on-this-day memory captions** | 2026-11-16 — https://github.com/immichFrame/ImmichFrame/releases | Adds `ShowBirthdayMemories`/`ShowOnThisDayMemories` toggles — the same occasion-weighting idea `IMMICH_OCCASIONS` already built by hand, shipped as an option in a comparable Immich-frontend project. It also raises its own minimum Immich version to v3.3.0, which puts a floor under item #1's upgrade path | Read its caption/selection logic for comparison only — it is a full frame client, not something to adopt; nothing here is being built, just checked against what already ships |
+
+### Watch, not do (round 4)
+
+- **HA 2026.12 "Under cover"** (2026-12-02, https://www.home-assistant.io/blog/2026/12/02/release-202612/, read via search snippets only — the primary page would not resolve from this sandbox). Home Assistant Cloud renamed to "Home Assistant Link" (branding only). An onboarding-time "AI assistant helps with setup" wizard — config-time only, not a lane this wall runs. MCP-server messaging repeats what round 3 already scanned (read-only tools, admin-gated) — no new capability, still not enabled on this instance. A camera-player consistency pass and "secure video" wording (UNVERIFIED beyond the snippet) carries no captioning/vision content, so it doesn't bear on the camera-caption shadow lane. Home-battery measurement, Zigbee/ISY button changes and "15 new integrations" have no matching hardware here.
+- **Gemini for Home "Live Search"** (Nest Home Premium Advanced; reported via Droid-Life 2026-11-11/2026-11-25, UNVERIFIED) answers a spoken question using a live Nest camera stream. Logged here as a real-world example of exactly what this ledger already declines — camera images to a cloud vision model — not as a candidate.
+- **livekit-wakeword v2.1.2 / v2.1.3 / v2.1.4** (11 Nov / 17 Nov / 1 Dec) — hard-negative training data, a web demo, a Swift CodeQL fix, a new constructor param. Robustness and packaging only; the wake-phrase row (round 2 #6) is closed and the owner kept "Hey Mycroft," so there is nothing to act on.
+- **Frigate v0.18.3 / v0.18.4** (19 Nov / 6 Dec) — nginx CVE and go2rtc command-injection hardening, security-only. Still gated on Eufy RTSP uptime (round 2's own note; two cameras were already dead as of 2026-10-10).
+- **llama.cpp Vulkan flash-attention work** (b13053 and neighbours, early Dec) — benchmarked in its own notes on NVIDIA RTX 5090/4070 only; no RDNA4 or Vega figures found anywhere primary. The declined k2-fsa OmniVoice reopen condition ("Vulkan RTF < 0.5 on Mandragon") and round 2 #4's reopen condition are both **still not met**.
+- **Tesserae** (Show HN; self-hosted, AGPL e-paper dashboard renderer; a 2026-12-01 Seeed Studio post covers it on reTerminal Sticky) and the recurring "$48 e-paper display" story both target small e-paper panels (Pi/ESP32/Kindle-class), not this wall's 32" landscape display. Noted for completeness, not relevant.
+- An HN thread, **"Rebuilding my local voice assistant pipeline"** (~2026-11-19, 23 comments), describes dropping the wake word for a local VAD→ASR→LLM→TTS chain. The article body did not load from this sandbox (**UNVERIFIED**, title/snippet only) — worth a closer read next round given this wall's own wake-word and barge-in work, but there is nothing concrete to act on from a snippet alone.
+
+### Sources unreachable from this sandbox (read via search snippets, or not at all)
+
+home-assistant.io (full pages) · immich.app/blog (full post text) · hawksley.org (Timeframe)
+· releasebot.io (Skylight) · hearthdisplay.com (Hearth) · aboutamazon.com (Alexa+) ·
+support.google.com (Gemini for Home) · hn.algolia.com / hn.svelte.dev (Hacker News item
+pages). GitHub releases pages all fetched directly. Nothing above is reported as "nothing
+new" on faith for these hosts — each is covered from whatever a search snippet actually gave,
+and marked UNVERIFIED where the snippet was the only source. A primary-source re-check of
+these specific hosts is owed next round if the sandbox's reachability changes.
+
+### Nothing new (checked 2026-12-07)
+
+ha-llmvision (still v1.7.3-beta.1) · moonshine (still v0.1.6) · openWakeWord (still v0.6.0) ·
+faster-whisper (still v1.2.1) · kokoro (no releases, ever) · pocket-tts (still v4.0.1; round 2
+#5's "not needed" verdict stands, no smaller/faster variant appeared) · MagicMirror (still
+v2.38.0) · TRMNL plugins (still no dates on any entry; one plugin name, "Nano Banana
+Dashboard," could not be dated against the window — **UNVERIFIED** whether it is new) ·
+Alexa+ (nothing past the known 2026-10-29 update, snippet-only) · HN "wall display" / "home
+dashboard" searches (nothing new).
+
 ## Scan 2026-11-08 — round 3
 
 A web sweep of the watched sources for what is new since round 2 (2026-10-16), filtered
