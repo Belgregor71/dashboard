@@ -1427,7 +1427,9 @@ window.CONFIG = {
     // pale, so it fades out before it reaches a word. Owner, 2026-12-24. Drawn by journey-stage.js.
     // Needs v3RainGlass and v3RainRun. Try it: window.__journeyHail(true) while it rains.
     // Off: no ice, the drops as before.
-    v3Hail: false,
+    // FLIPPED ON 2026-12-24 by the owner, from stills.
+    // Rollback: v3Hail: false, then a HARD reload of the kiosk.
+    v3Hail: true,
 
     // Cold glass (round 2, Phase E): mist on a humid morning (90%+), frost at or below
     // 8 °C, on the wall's edges over the journey photograph, clearing as the sun climbs
