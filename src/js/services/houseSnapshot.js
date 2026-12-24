@@ -46,9 +46,10 @@ import { menuFrom } from "./mealEvent.js";
 import { plainTitle } from "./eventTitle.js";
 import { resolveMediaImage } from "./mediaImage.js";
 import { isTvAudio } from "./mediaSource.js";
-import { getBomWarnings } from "./weather/bom.js";
+import { getBomWarnings, hailWarned } from "./weather/bom.js";
+import { withoutRestamps } from "./cameraRestamp.js";
 import { bomOutlook, outlookLine } from "./weather/bomOutlook.js";
-import { robotAttentionFrom, cameraSnapshotUrl } from "./candidateSources.js";
+import { robotAttentionFrom, cameraSnapshotUrl, loudestWarning } from "./candidateSources.js";
 import { CONFIG } from "../core/config.js";
 import { on } from "../core/eventBus.js";
 import { storeFresh } from "./houseStream.js";
@@ -556,7 +557,7 @@ const MOTION_RE = /^binary_sensor\.(.+?)_(motion|person)_detected$/;
 const TRIGGER_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 function cameraTriggerFrom(list, now) {
-  const events = [];
+  let events = [];
   for (const e of list) {
     const m = MOTION_RE.exec(e?.entity_id ?? "");
     if (!m || !e.last_changed) continue;
@@ -565,6 +566,7 @@ function cameraTriggerFrom(list, now) {
     if (now.getTime() - at.getTime() > TRIGGER_WINDOW_MS) continue;
     events.push({ slug: m[1], at, live: e.state === "on", entity: e });
   }
+  events = withoutRestamps(events);
   if (!events.length) return null;
 
   events.sort((a, b) => (b.live - a.live) || (b.at - a.at));
@@ -647,6 +649,7 @@ export function houseSnapshot({
      the live robot has three overdue consumables today and would have started
      saying so with nothing in config.js changed. Flag off reads nothing, so the
      queue carries no robot candidate, exactly as on the incumbent. */
+  const loudest = flag("bomWarningSeverity") ? loudestWarning(bom?.details) : null;
   const robot = haLive && flag("robotCandidate") ? robotAttentionFrom(byId) : null;
   const outlook = haLive && flag("v3BomOutlook") ? bomOutlook(byId, now) : null;
   const weather = weatherFrom(cache.weather);
@@ -661,12 +664,13 @@ export function houseSnapshot({
   const cameraTrigger = haLive ? cameraTriggerFrom(list, now) : null;
 
   return {
-    bomWarning: bom?.summary ?? null,
+    bomWarning: loudest?.title ?? bom?.summary ?? null,
     /* BOM's own severity/kind for the warning `bomWarning` names, so
        bomCandidate can tell a severe thunderstorm from a minor marine advisory.
        Null whenever the entity gave no structured warning — the ladder reads
        that as "severity unknown" and leaves the old interrupt score alone. */
-    bomWarningDetail: bom?.top ?? null,
+    bomWarningDetail: loudest ?? bom?.top ?? null,
+    hailWarned: haLive && flag("v3Hail") ? hailWarned(byId, bomOutlook(byId, now), now) : false,
     outlookText: outlook ? outlookLine(outlook) : null,
     robotProblems: robot?.problems ?? null,
     robotConsumables: robot?.consumables ?? null,

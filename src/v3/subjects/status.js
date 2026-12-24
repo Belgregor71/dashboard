@@ -166,7 +166,8 @@ export async function showStatus() {
   const { node, teardown } = frame("status");
   node.appendChild(title("The house"));
 
-  const rows = health.feeds.map((feed) => ({
+  // The warnings feed is a row only when it is late: ten rows is all the panel holds (MAX_ROWS).
+  const rows = health.feeds.filter((feed) => feed.id !== "bom" || feed.level !== "ok").map((feed) => ({
     lead: String(feed.label ?? feed.id ?? ""),
     text: feedLine(feed),
     level: feed.level === "ok" ? null : feed.level

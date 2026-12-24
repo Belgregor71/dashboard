@@ -74,6 +74,20 @@ const WARNING_TIERS = {
   minor: { score: 45, interrupt: false }
 };
 
+/* The BOM add-on's v2 (2026-12-24) sends no `warning_group_type`, so the kind decides.
+   Only kinds named here are quietened: storms, floods, fires, cyclones and any kind
+   not listed keep the interrupt. */
+const TYPE_TIER = {
+  ocean_wind_warning: "minor",
+  hazardous_surf_warning: "minor",
+  sheep_graziers_warning: "minor",
+  bushwalkers_weather_alert: "minor",
+  frost_warning: "minor",
+  road_weather_alert: "minor",
+  heatwave_warning: "moderate",
+  flood_watch: "moderate"
+};
+
 /**
  * Score + interrupt for one warning, from BOM's own `type` and severity.
  * Exported so a spec can assert the ladder without building a whole candidate.
@@ -81,7 +95,15 @@ const WARNING_TIERS = {
 export function bomWarningTier(detail) {
   if (!detail) return WARNING_DEFAULT;
   if (MARINE_WARNING.test(detail.type || "")) return WARNING_TIERS.minor;
-  return WARNING_TIERS[detail.groupType] ?? WARNING_DEFAULT;
+  // Not hidden: BOM can mark a bulletin cancelled while part of its area is still warned.
+  if (detail.phase === "cancelled") return WARNING_TIERS.moderate;
+  return WARNING_TIERS[detail.groupType || TYPE_TIER[detail.type]] ?? WARNING_DEFAULT;
+}
+
+/** The warning the wall names when there are several: the loudest, first on a tie. */
+export function loudestWarning(details) {
+  return (details ?? []).reduce((best, d) =>
+    (!best || bomWarningTier(d).score > bomWarningTier(best).score ? d : best), null);
 }
 
 /**

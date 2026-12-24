@@ -474,6 +474,14 @@ test.describe("the last camera event is derived from the entity cache", () => {
     expect(got.lastEvent.name).toBe("doorbell");
   });
 
+  test("a Home Assistant restart is not an event", () => {
+    const t = Date.now() - 60_000;
+    const restart = ["kitchen", "driveway", "doorbell"].map((c, i) => (
+      { entity_id: `binary_sensor.${c}_motion_detected`, state: "off", last_changed: new Date(t + i * 20).toISOString() }));
+    expect(pickLastCameraEvent(restart)).toEqual({ known: true, lastEvent: null });
+    expect(pickLastCameraEvent([...restart, { entity_id: "binary_sensor.patio_motion_detected", state: "off", last_changed: ago(30) }]).lastEvent.name).toBe("patio");
+  });
+
   test("with nothing live, the most recent change wins", () => {
     const got = pickLastCameraEvent([
       { entity_id: "binary_sensor.driveway_motion_detected", state: "off", last_changed: ago(2) },

@@ -61,6 +61,7 @@ export const HEALTH_OK = Object.freeze({
     { id: "motion", label: "Motion events", level: "ok", detail: null },
     { id: "motionCoverage", label: "Motion coverage", level: "ok", detail: null },
     { id: "weather", label: "Weather", level: "ok", detail: null },
+    { id: "bom", label: "Weather warnings", level: "ok", detail: null },
     { id: "calendar", label: "Calendar", level: "ok", detail: null },
     { id: "cameras", label: "Camera snapshots", level: "ok", detail: null },
     { id: "ai", label: "AI briefings", level: "ok", detail: null },

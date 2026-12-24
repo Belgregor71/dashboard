@@ -35,6 +35,7 @@ import { on } from "../core/eventBus.js";
 import { storeFresh } from "./houseStream.js";
 import { refreshHolidays, withHolidays } from "./publicHolidays.js";
 import { bomOutlook } from "./weather/bomOutlook.js";
+import { withoutRestamps } from "./cameraRestamp.js";
 
 /* Refreshed on a timer; never fetched at answer time. */
 const cache = {
@@ -270,7 +271,7 @@ export function pickLastCameraEvent(list, byId = null) {
   const known = (list ?? []).some((e) => MOTION_RE.test(e?.entity_id ?? ""));
   if (!known) return { known: false, lastEvent: null };
 
-  const events = [];
+  let events = [];
   for (const e of list ?? []) {
     const m = MOTION_RE.exec(e?.entity_id ?? "");
     if (!m || !e.last_changed) continue;
@@ -279,6 +280,7 @@ export function pickLastCameraEvent(list, byId = null) {
     if (Date.now() - at.getTime() > EVENT_WINDOW_MS) continue;
     events.push({ slug: m[1], at, live: e.state === "on" });
   }
+  events = withoutRestamps(events);
   if (events.length === 0) return { known: true, lastEvent: null };
 
   // Anything currently detecting wins; otherwise the most recent change.

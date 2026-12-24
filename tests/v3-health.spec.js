@@ -76,6 +76,12 @@ test.describe("the fault worth naming", () => {
     expect(fault.text).toBe("The internet's down.");
   });
 
+  test("a dead Bureau feed says there are no warnings coming, not that there are none", () => {
+    const fault = worstFault({ feeds: [feed("bom", "error", "no update for 361h"), feed("calendar", "error")] });
+    expect(fault).toMatchObject({ id: "bom", label: "No weather warnings feed" });
+    expect(fault.text).toBe("I'm not getting weather warnings from the Bureau.");
+  });
+
   test("a feed this module has never heard of is still named", () => {
     // A feed the server grows later must not become invisible precisely
     // because it is new.
@@ -220,6 +226,24 @@ test.describe("the status readout", () => {
     expect(got.text).toContain("41°C");
     expect(got.speech).toBe("Everything's healthy.");
     expect(pageErrors).toEqual([]);
+  });
+
+  test("the warnings feed takes a row only when it is late, so the box line keeps its place", async ({ page }) => {
+    const nine = ["ha", "wan", "motion", "motionCoverage", "weather", "calendar", "cameras", "ai", "tts"].map((id) => feed(id, "ok"));
+    let bom = { id: "bom", label: "Weather warnings", level: "ok", detail: null };
+    await bootV3(page, { health: { ...HEALTHY, feeds: [...nine, bom] } });
+    const well = await showStatus(page);
+    expect(well.rows).toBe(10);
+    expect(well.text).toContain("g11");
+    expect(well.text).not.toContain("Weather warnings");
+
+    bom = { ...bom, level: "error", detail: "no update for 361h 0m" };
+    await page.route("**/api/system/health", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...HEALTHY, overall: "error", feeds: [bom, ...nine] }) }));
+    const ill = await showStatus(page);
+    expect(ill.text).toContain("no update for 361h 0m");
+    expect(ill.speech).toBe("I'm not getting weather warnings from the Bureau.");
+    await page.evaluate(() => window.__v3Health());
+    await expect(page.locator("#fault-label")).toHaveText("No weather warnings feed");
   });
 
   test("a broken house names the upstream cause, and shows the repair", async ({ page }) => {

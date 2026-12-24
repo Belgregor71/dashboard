@@ -216,6 +216,7 @@ function warningDetail(item) {
     title,
     type: String(item.type || "").trim().toLowerCase(),
     groupType: String(item.warning_group_type || "").trim().toLowerCase(),
+    phase: String(item.phase || "").trim().toLowerCase(),
     areaId: String(item.area_id || "").trim(),
     state: String(item.state || "").trim(),
     expiryTime: String(item.expiry_time || "").trim()
@@ -247,6 +248,19 @@ export function getBomWarnings(haStatesInput = null) {
     details,
     top: details[0] ?? null
   };
+}
+
+/**
+ * Is hail being warned of right now? A live severe thunderstorm warning, and the Bureau
+ * naming hail: in the warning, or in today's forecast (`outlook`, bomOutlook.js), since
+ * the warning list often carries no detail. Says "warned", never "falling".
+ */
+export function hailWarned(haStates, outlook, now = new Date()) {
+  const attr = haStates?.[getBomWarnings(haStates).warningsEntityId]?.attributes?.warnings;
+  return (Array.isArray(attr) ? attr : []).some((w) =>
+    w?.type === "severe_thunderstorm_warning" && w.phase !== "cancelled" &&
+    !(Date.parse(w.expiry_time) <= Number(now)) &&
+    /\bhail/i.test([w.title, w.phenomena_summary, w.summary, w.details, outlook?.extended].flat().join(" ")));
 }
 
 export function getBomHourlySeries(haStatesInput = null) {

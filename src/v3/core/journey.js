@@ -265,12 +265,14 @@ export function buildJourney(host) {
   // on the root. Init-once; syncRain is an early return while the flag is off.
   new MutationObserver(syncRain).observe(docRoot(), {
     attributes: true,
-    attributeFilter: ["data-atmo-raining", "data-depth", "data-night", "data-panel-dark"]
+    attributeFilter: ["data-atmo-raining", "data-hail", "data-depth", "data-night", "data-panel-dark"]
   });
   new MutationObserver(syncGlass).observe(docRoot(), { attributes: true, attributeFilter: ["data-cold-glass", "data-cold-glass-k"] });
   syncGlass();
 
   window.__journey = probe;
+  // Look at the hail without waiting for a storm: true / false, null hands it back to the weather.
+  window.__journeyHail = (on = null) => { forcedHail = on; syncRain(); };
   window.__journeyTiming = (patch) => {
     for (const [k, v] of Object.entries(patch ?? {})) {
       if (k in TIMING && Number.isFinite(Number(v)) && Number(v) >= 0) TIMING[k] = Number(v);
@@ -518,6 +520,23 @@ const rainBold = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainBold);
 // features.v3RainRun — every drop lands, clings, then runs down the glass.
 const rainRun = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainRun);
 
+// features.v3Hail — stones strike the glass, settle along the bottom and melt.
+let forcedHail = null;
+const hailNow = () => Boolean(globalThis.window?.CONFIG?.features?.v3Hail) && (forcedHail ?? docRoot().dataset.hail === "1");
+
+/* Where every word on the wall is right now, in wall px: ice is pale and stays off them. */
+function wordBoxes() {
+  const boxes = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.data.trim() || !n.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    range.selectNodeContents(n);
+    for (const b of range.getClientRects()) if (b.width && b.height) boxes.push([b.left, b.top, b.right, b.bottom]);
+  }
+  return boxes;
+}
+
 /* The ground photograph a card sits on (.photo), as the wall shows it: every shown <img>
    in paint order, each object-fit: cover in its own box (a diptych has two). */
 function composeGround(imgs, W, H) {
@@ -561,6 +580,8 @@ function syncRain() {
       amount: parseFloat(root.style.getPropertyValue("--atmo-rain")) || 0.5,
       bold: rainBold(), // no glint: a card's words can be anywhere
       run: rainRun(),
+      hail: hailNow() ? (night ? 0.6 : 1) : 0,
+      words: wordBoxes,
       photo: () => composeGround(ground, W, H)
     });
     return;
@@ -572,6 +593,8 @@ function syncRain() {
     amount: parseFloat(root.style.getPropertyValue("--atmo-rain")) || 0.5,
     bold: rainBold(),
     run: rainRun(),
+    hail: hailNow() ? (night ? 0.6 : 1) : 0,
+    words: wordBoxes,
     glint: night ? 0.5 : 1,
     photo: () => compose(frame, W, H, 1, night ? 0.72 : 1)
   });

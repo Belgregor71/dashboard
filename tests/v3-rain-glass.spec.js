@@ -22,7 +22,7 @@ const at = (id) => ({ id, aspect: 1, localDateTime: "2019-07-06T09:00:00Z", city
 const STRIPES = svg(`<rect width="900" height="900" fill="#101010"/>` +
   Array.from({ length: 30 }, (_, i) => `<rect x="${i * 30}" width="15" height="900" fill="#f4f4f4"/>`).join(""));
 
-async function boot(page, { on, photos = PHOTOS, dropsOnly = false, bold = false, run = false }) {
+async function boot(page, { on, photos = PHOTOS, dropsOnly = false, bold = false, run = false, hail = false }) {
   const errors = [];
   const chunks = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -45,6 +45,7 @@ async function boot(page, { on, photos = PHOTOS, dropsOnly = false, bold = false
         `\nwindow.CONFIG.features.v3RainDropsOnly = ${dropsOnly};` +
         `\nwindow.CONFIG.features.v3RainBold = ${bold};` +
         `\nwindow.CONFIG.features.v3RainRun = ${run};` +
+        `\nwindow.CONFIG.features.v3Hail = ${hail};` +
         `\nwindow.CONFIG.features.v3RainGlass = ${on};\n`
     });
   });
@@ -415,5 +416,115 @@ for (const depth of [0, 1]) {
     expect(d.darkWords, JSON.stringify(d)).toBeGreaterThan(30);
     expect(d.words, JSON.stringify(d)).toBeLessThan(12);
     if (depth) expect(d.band, JSON.stringify(d)).toBeLessThan(12);
+  });
+}
+
+/* features.v3Hail: stones strike, bounce, settle along the bottom edge and melt, off every word. */
+const hailState = async (page) => (await rainState(page)).hail;
+
+test("v3Hail OFF: a warned storm is rain, no ice", async ({ page }) => {
+  await boot(page, { on: true, dropsOnly: true, bold: true, run: true });
+  await page.evaluate(() => { document.documentElement.dataset.hail = "1"; window.__journeyHail(true); });
+  await startRain(page);
+  await page.waitForTimeout(1500);
+  expect(await hailState(page)).toEqual({ on: false, stones: 0, chips: 0, pile: [] });
+});
+
+test("v3Hail ON: rain without a hail warning is rain, no ice", async ({ page }) => {
+  await boot(page, { on: true, dropsOnly: true, bold: true, run: true, hail: true });
+  await startRain(page);
+  await page.waitForTimeout(1500);
+  expect(await hailState(page)).toEqual({ on: false, stones: 0, chips: 0, pile: [] });
+});
+
+test("v3Hail ON, warned: stones settle on the bottom edge and melt; dry lets go of everything", async ({ page }) => {
+  test.setTimeout(90_000); // a stone lies 9 s and melts for 16
+  const { errors } = await boot(page, { on: true, dropsOnly: true, bold: true, run: true, hail: true });
+  await startRain(page);
+  await page.evaluate(() => { document.documentElement.dataset.hail = "1"; });
+  await expect.poll(async () => (await hailState(page)).pile.length, { timeout: 15_000 }).toBeGreaterThan(5);
+  const { pile } = await hailState(page);
+  expect(pile.every((p) => p.y > 1080 - 70 && p.y <= 1080 && p.x > 0 && p.x < 1920), JSON.stringify(pile)).toBe(true);
+  expect((await rainState(page)).memory).toEqual({ geometries: 1, textures: 1 });
+
+  // The storm passes: nothing more falls, and what lies there melts away with the rain still on.
+  await page.evaluate(() => { delete document.documentElement.dataset.hail; });
+  await expect.poll(async () => (await hailState(page)).on).toBe(false);
+  await expect.poll(async () => (await hailState(page)).pile.length, { timeout: 35_000 }).toBe(0);
+  expect((await rainState(page)).on).toBe(true);
+
+  await page.evaluate(() => window.__journeyHail(true));
+  await expect.poll(async () => (await hailState(page)).pile.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.evaluate(() => window.__v3Atmo.force({ rain: null }));
+  await expect.poll(() => rainState(page), { timeout: 5_000 })
+    .toMatchObject({ on: false, running: false, hail: { on: false, stones: 0, chips: 0, pile: [] }, memory: { geometries: 0, textures: 0 } });
+  expect(errors).toEqual([]);
+});
+
+for (const depth of [0, 1]) {
+  test(`v3Hail ON: ice shows, and never lightens the ground around a word (depth ${depth})`, async ({ page }) => {
+    // A dark photograph and no glint, so whatever is pale on the canvas is ice.
+    const DARK = svg(`<rect width="900" height="900" fill="#203040"/>`);
+    await boot(page, { on: true, dropsOnly: true, run: true, hail: true, photos: { "d-1": DARK, "d-2": DARK } });
+    if (depth) await page.evaluate((d) => window.__setDepth(d, "spec"), depth);
+    // A word where stones would otherwise fall and lie: mid-wall, and right down on the sill.
+    await page.evaluate(() => {
+      for (const [x, y] of [[600, 420], [900, 1000]]) {
+        const w = document.createElement("div");
+        w.textContent = "Christmas Eve";
+        w.className = "spec-word";
+        w.style.cssText = `position:fixed;left:${x}px;top:${y}px;font-size:70px;line-height:80px;z-index:99;color:transparent`;
+        document.body.append(w);
+      }
+    });
+    await startRain(page);
+    // Glints lighten too, and the drops are not what is judged here: read the ice off the canvas itself.
+    await page.evaluate(() => {
+      const gl = document.querySelector(".journey__gl");
+      const boxes = [...document.querySelectorAll(".spec-word")].map((w) => w.getBoundingClientRect());
+      const c = new OffscreenCanvas(1920, 1080).getContext("2d", { willReadFrequently: true });
+      window.__ice = { word: 0, elsewhere: 0, looks: 0 };
+      window.__journeyHail(true);
+      const look = () => {
+        c.clearRect(0, 0, 1920, 1080);
+        c.drawImage(gl, 0, 0, 1920, 1080);
+        const d = c.getImageData(0, 0, 1920, 1080).data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] < 25 || d[i + 1] < 90) continue;
+          const x = (i / 4) % 1920;
+          const y = Math.floor(i / 4 / 1920);
+          const near = boxes.some((b) => x > b.left - 12 && x < b.right + 12 && y > b.top - 12 && y < b.bottom + 12);
+          window.__ice[near ? "word" : "elsewhere"] += 1;
+        }
+        window.__ice.looks += 1;
+      };
+      const raf = () => { look(); if (window.__ice.looks < 60) setTimeout(() => requestAnimationFrame(raf), 120); };
+      requestAnimationFrame(raf);
+    });
+    await expect.poll(() => page.evaluate(() => window.__ice.looks), { timeout: 40_000 }).toBeGreaterThanOrEqual(60);
+    const seen = await page.evaluate(() => window.__ice);
+    expect(seen.elsewhere, JSON.stringify(seen)).toBeGreaterThan(5000);
+    expect(seen.word, JSON.stringify(seen)).toBe(0);
+  });
+}
+
+for (const [sky, code, falls] of [["rain", 61, false], ["a storm", 95, true]]) {
+  test(`v3Hail ON: hail warned under ${sky}: ${falls ? "ice until the warning goes" : "no ice"}`, async ({ page }) => {
+    await page.route("**/api/weather/now", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ now: { temp_c: 24, wind_kph: 10, condition: { code, label: "x", icon: "rain", intensity: "heavy", thunder: falls } } }) }));
+    await boot(page, { on: true, dropsOnly: true, bold: true, run: true, hail: true });
+    await expect.poll(() => page.evaluate(() => window.__v3Context().conditionCode)).toBe(code);
+    await expect.poll(async () => (await rainState(page))?.on ?? false, { timeout: 10_000 }).toBe(true);
+    const warn = (warnings) => page.evaluate((w) => {
+      window.__emitHaState({ entity_id: "sensor.nudgee_warnings", state: String(w.length), last_changed: new Date().toISOString(), attributes: { warnings: w } });
+      window.__v3Tick();
+      return document.documentElement.dataset.hail ?? null;
+    }, warnings);
+    expect(await warn([])).toBeNull();
+    expect(await warn([{ title: "Severe Thunderstorm Warning", type: "severe_thunderstorm_warning", phenomena_summary: ["Large hailstones"] }])).toBe(falls ? "1" : null);
+    if (!falls) return;
+    // The warning card may take the wall; the ice is on whichever photograph shows.
+    await expect.poll(async () => (await hailState(page)).on, { timeout: 10_000 }).toBe(true);
+    expect(await warn([])).toBeNull();
+    await expect.poll(async () => (await hailState(page)).on, { timeout: 10_000 }).toBe(false);
   });
 }

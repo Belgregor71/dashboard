@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { getBomWarnings } from "../src/js/services/weather/bom.js";
-import { bomCandidate, bomWarningTier } from "../src/js/services/candidateSources.js";
+import { getBomWarnings, hailWarned } from "../src/js/services/weather/bom.js";
+import { bomCandidate, bomWarningTier, loudestWarning } from "../src/js/services/candidateSources.js";
 import { rankQueue, selectForMode, MODE } from "../src/js/services/attentionRank.js";
 
 /* ── Not every BOM warning is a storm ─────────────────────────────────────────
@@ -171,4 +171,56 @@ test("AMBIENT: a severe land warning still breaks through with the flag on", () 
 
   expect(hero, "a storm must still reach a wall nobody is standing at").not.toBeNull();
   expect(hero.text).toBe("Severe Thunderstorm Warning for Brisbane");
+});
+
+/* ── The add-on's v2 (2026-12-24): no warning_group_type, so the kind decides ─ */
+
+const V2_STORM = {
+  id: "IDQ21035", title: "Severe Thunderstorm Warning", sub_title: "Queensland", type: "severe_thunderstorm_warning",
+  issue_type: "Update", phase: "update", severity_code: ["STD"], expiry_time: "2026-12-24T09:00:00Z"
+};
+const V2_SURF = { id: "IDQ20900", title: "Hazardous Surf Warning", type: "hazardous_surf_warning", phase: "alert" };
+
+test("v2: with no severity sent, only the listed kinds are quietened", () => {
+  const tier = (type) => bomWarningTier({ type, groupType: "" });
+  for (const type of ["ocean_wind_warning", "hazardous_surf_warning", "sheep_graziers_warning", "bushwalkers_weather_alert", "frost_warning", "road_weather_alert"])
+    expect(tier(type), type).toEqual({ score: 45, interrupt: false });
+  for (const type of ["heatwave_warning", "flood_watch"]) expect(tier(type), type).toEqual({ score: 75, interrupt: false });
+  for (const type of ["severe_thunderstorm_warning", "severe_weather_warning", "flood_warning", "fire_weather_warning", "tropical_cyclone_warning", "tsunami_warning", "coastal_hazard_warning", "WXX"])
+    expect(tier(type), type).toEqual({ score: 95, interrupt: true });
+  // BOM's own word still wins when it is sent.
+  expect(bomWarningTier({ type: "frost_warning", groupType: "severe" })).toEqual({ score: 95, interrupt: true });
+});
+
+test("v2: a cancelled warning no longer seizes the wall, and is not hidden", () => {
+  const { top } = getBomWarnings(statesWith({ ...V2_STORM, phase: "cancelled" }));
+  expect(top.title).toBe("Severe Thunderstorm Warning");
+  expect(bomWarningTier(top)).toEqual({ score: 75, interrupt: false });
+});
+
+test("a storm listed after a surf warning is still the one named", () => {
+  const { details } = getBomWarnings(statesWith(V2_SURF, V2_STORM));
+  expect(details).toHaveLength(2);
+  expect(loudestWarning(details).type).toBe("severe_thunderstorm_warning");
+  expect(loudestWarning([])).toBeNull();
+});
+
+test("an unavailable warnings sensor is not a warning called 'unavailable'", () => {
+  for (const state of ["unavailable", "unknown"])
+    expect(getBomWarnings({ "sensor.nudgee_warnings": { entity_id: "sensor.nudgee_warnings", state, attributes: {} } }).summary).toBe("");
+});
+
+test("hail is warned of only by a live severe thunderstorm warning with the Bureau naming hail", () => {
+  const now = new Date("2026-12-24T07:00:00Z");
+  const big = { extended: "A thunderstorm likely, possibly severe with damaging winds, large hail and heavy rain." };
+  const dry = { extended: "Partly cloudy." };
+  const says = (w, outlook) => hailWarned(statesWith(...[w].flat()), outlook, now);
+  expect(says(V2_STORM, big)).toBe(true);
+  expect(says({ ...V2_STORM, phenomena_summary: ["Damaging winds", "Large hailstones"] }, dry)).toBe(true);
+  expect(says(V2_STORM, dry)).toBe(false);
+  expect(says(V2_SURF, big)).toBe(false);
+  expect(says([], big)).toBe(false);
+  expect(says({ ...V2_STORM, phase: "cancelled" }, big)).toBe(false);
+  expect(says({ ...V2_STORM, expiry_time: "2026-12-24T06:59:00Z" }, big)).toBe(false);
+  expect(hailWarned({}, big, now)).toBe(false);
 });

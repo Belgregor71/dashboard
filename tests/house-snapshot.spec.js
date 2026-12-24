@@ -26,7 +26,7 @@ import { rankQueue } from "../src/js/services/attentionRank.js";
 /* Exactly the keys focusHero.readState() returns, transcribed from the module.
    A missing key here is a candidate the engine will never see again. */
 const READ_STATE_KEYS = [
-  "bomWarning", "bomWarningDetail", "outlookText", "robotProblems", "robotConsumables", "insight",
+  "bomWarning", "bomWarningDetail", "hailWarned", "outlookText", "robotProblems", "robotConsumables", "insight",
   "weatherCondition", "weatherTemp",
   "commuteActive", "commuteText",
   "nextEventActive", "nextEventText", "nextEventTitle", "nextEventSub",
@@ -494,6 +494,33 @@ test("a snapshot-derived camera trigger survives rankQueue, with a numeric lifet
 
   const ranked = rankQueue([candidate], NOW);
   expect(ranked.map((c) => c.source)).toContain("cameraTrigger");
+});
+
+test("a Home Assistant restart is not somebody at the door", () => {
+  // 2026-12-24 16:59: every camera stamped within 60 ms, and the wall showed a doorbell card.
+  const t = NOW.getTime() - 60_000;
+  const restart = ["kitchen", "driveway", "doorbell"].flatMap((c, i) => ["motion", "person"].map((k) => ({
+    entity_id: `binary_sensor.${c}_${k}_detected`, state: "off", attributes: {}, last_changed: new Date(t + i * 20).toISOString()
+  })));
+  expect(houseSnapshot({ now: NOW, entities: restart }).cameraTriggerName).toBeNull();
+
+  // A real event since the restart is still named, and so is a camera detecting right now.
+  const real = { ...sensor("binary_sensor.patio_motion_detected", "off", 0), last_changed: new Date(t + 30_000).toISOString() };
+  expect(houseSnapshot({ now: NOW, entities: [...restart, real] }).cameraTriggerName).toBe("patio");
+  const live = restart.map((e) => (e.entity_id.includes("doorbell_person") ? { ...e, state: "on" } : e));
+  expect(houseSnapshot({ now: NOW, entities: live }).cameraTriggerName).toBe("doorbell");
+  // One camera's two sensors flipping together is one camera.
+  expect(houseSnapshot({ now: NOW, entities: restart.slice(0, 2) }).cameraTriggerName).toBe("kitchen");
+});
+
+test("two warnings: the wall names the storm, not the surf that was listed first", () => {
+  const warnings = [{ title: "Hazardous Surf Warning", type: "hazardous_surf_warning" }, { title: "Severe Thunderstorm Warning", type: "severe_thunderstorm_warning" }];
+  const entities = [{ ...sensor("sensor.nudgee_warnings", "2", 1), attributes: { warnings } }];
+  const on = withWindow({ bomWarningSeverity: true }, () => houseSnapshot({ now: NOW, entities }));
+  expect(on.bomWarning).toBe("Severe Thunderstorm Warning");
+  expect(on.bomWarningDetail.type).toBe("severe_thunderstorm_warning");
+  const off = withWindow({ bomWarningSeverity: false }, () => houseSnapshot({ now: NOW, entities }));
+  expect(off.bomWarning).toBe("Hazardous Surf Warning");
 });
 
 test("an unparseable trigger stamp yields no candidate rather than a NaN lifetime", () => {

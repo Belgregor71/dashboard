@@ -111,6 +111,7 @@ const SHARED_BOTH = [
   "js/services/attentionEngine.js",
   "js/services/attentionRank.js",
   "js/services/briefingSchedule.js",
+  "js/services/cameraRestamp.js",
   "js/services/candidateSources.js",
   "js/services/delight.js",
   /* ⚠ ENTERED V3'S CLOSURE 2026-09-10, and it entered as a DE-duplication: the

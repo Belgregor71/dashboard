@@ -9,7 +9,7 @@ import {
   ERROR_EVENTS,
   ERROR_MIN_MS
 } from "../server/services/motionCoverage.js";
-import { occupancyFrom, motionSeedFrom } from "../server/services/healthService.js";
+import { occupancyFrom, motionSeedFrom, bomFeedLevel } from "../server/services/healthService.js";
 
 // The incident this exists for (2026-08-08): four of nine cameras — kitchen,
 // side gate, piano room, tilt-pan — stopped delivering while five carried on.
@@ -332,4 +332,20 @@ test.describe("health contract", () => {
       expect(["ok", "warn", "error"]).toContain(camera.level);
     }
   });
+});
+
+/* The Bureau's feed died on 9 Dec 2026 while its sensor held "0 warnings" for 15 days. */
+test("a Bureau feed that stopped answering is an error, however calm its last answer was", () => {
+  const now = Date.parse("2026-12-24T07:00:00Z");
+  const HOUR = 3_600_000;
+  const at = (iso) => bomFeedLevel({ state: "0", last_changed: iso, attributes: { warnings: [], response_timestamp: iso } }, HOUR, now);
+  expect(at("2026-12-24T06:55:00Z")).toEqual({ level: "ok", detail: null });
+  expect(at("2026-12-24T05:30:00Z")).toEqual({ level: "warn", detail: "no update for 1h 30m" });
+  expect(at("2026-12-09T02:33:30Z").level).toBe("error");
+  // Quiet warnings: the state never changes, only the fetch time does.
+  expect(bomFeedLevel({ state: "0", last_changed: "2026-12-20T00:00:00Z", attributes: { response_timestamp: "2026-12-24T06:58:00Z" } }, HOUR, now).level).toBe("ok");
+  // v2 goes unavailable and drops its attributes: aged from when it went.
+  expect(bomFeedLevel({ state: "unavailable", last_changed: "2026-12-24T06:50:00Z", attributes: {} }, HOUR, now).level).toBe("ok");
+  expect(bomFeedLevel({ state: "unavailable", last_changed: "2026-12-24T04:00:00Z", attributes: {} }, HOUR, now).level).toBe("error");
+  expect(bomFeedLevel(null, HOUR, now).level).toBe("ok");
 });

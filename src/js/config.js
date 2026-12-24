@@ -1422,6 +1422,13 @@ window.CONFIG = {
     // Rollback: v3RainRun: false, then a HARD reload of the kiosk.
     v3RainRun: true,
 
+    // Hail on the glass: while it storms under a severe thunderstorm warning and the Bureau names
+    // hail, stones strike the glass, bounce, settle along the bottom edge and melt. The ice is
+    // pale, so it fades out before it reaches a word. Owner, 2026-12-24. Drawn by journey-stage.js.
+    // Needs v3RainGlass and v3RainRun. Try it: window.__journeyHail(true) while it rains.
+    // Off: no ice, the drops as before.
+    v3Hail: false,
+
     // Cold glass (round 2, Phase E): mist on a humid morning (90%+), frost at or below
     // 8 °C, on the wall's edges over the journey photograph, clearing as the sun climbs
     // (gone by 10° altitude). One static SVG layer (src/v3/assets/glass-*.svg) under the

@@ -107,6 +107,7 @@ const LINES = {
   motion: "The cameras have stopped reporting motion.",
   cameras: "The cameras aren't sending pictures.",
   weather: "The weather stopped updating.",
+  bom: "I'm not getting weather warnings from the Bureau.",
   calendar: "The calendar stopped updating.",
   ai: "The briefing service isn't answering.",
   tts: "I can't say anything out loud right now."
@@ -132,6 +133,7 @@ const LABELS = {
   motion: "Motion alerts paused",
   cameras: "Camera pictures paused",
   weather: "Weather not updating",
+  bom: "No weather warnings feed",
   calendar: "Calendar not updating",
   ai: "Briefings paused",
   tts: "House voice off"
@@ -142,7 +144,7 @@ const LABELS = {
    AI + news all fail SEPARATELY and the chip reads like three unrelated
    faults." Naming one cause is the whole job, so the wall shows the most
    upstream fault it can see and stays quiet about that fault's symptoms. */
-const PRIORITY = ["wan", "ha", "motion", "cameras", "weather", "calendar", "ai", "tts"];
+const PRIORITY = ["wan", "ha", "motion", "cameras", "weather", "bom", "calendar", "ai", "tts"];
 
 /* One fault, always. Two simultaneous faults are still one line on a wall that
    has room for one — `worstFault()` picks which — and one node means a changed

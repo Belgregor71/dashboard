@@ -237,10 +237,26 @@ const TAIL_MS = 1800;
 const TAIL_MAX = 600;
 const RUN_LOSS = 0.00025; // of its size per px run: the water it leaves behind
 
+/* features.v3Hail — stones strike the glass, bounce, settle along the bottom edge and melt.
+   They come in flurries, so the wall is not pelted without a pause. Ice is PALE, so unlike a
+   drop it would cost a word its contrast: it fades to nothing within WORD_PAD of one.
+   shortcut: the loop runs for as long as there is ice; sleep between flurries if a long
+   hailstorm ever shows up in /kiosk-metrics. */
+const ICE_MAX = 200;
+const PILE_MAX = 70;
+const FLURRY_MS = 12_000;
+const FLURRY_EVERY_MS = 30_000;
+const APPROACH_S = 0.16;
+const CHIP_MS = 700;
+const MELT_AFTER_MS = 9000;
+const MELT_MS = 16_000;
+const WORD_PAD = 24;
+const WORD_FADE = 30;
+
 const DROP_VERT = `
 attribute float aSize;
 attribute float aGlint;
-attribute float aRun; // 0 resting, up to 1 running, -1 a piece of tail
+attribute float aRun; // 0 resting, up to 1 running, -1 a piece of tail, -2 to -3 ice (its shape)
 varying float vR;
 varying vec2 vC;
 varying float vS;
@@ -258,6 +274,18 @@ varying float vR;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   p.y = -p.y;
+  if (vR < -1.5) {
+    // Ice: a lumpy ball, lit from the upper left, with the ring a hailstone grows in. vG is how much shows.
+    float ang = atan(p.y, p.x);
+    float seed = (-vR - 2.0) * 40.0;
+    float d = length(p) / (0.95 + 0.035 * sin(ang * 3.0 + seed) + 0.012 * sin(ang * 5.0 + seed * 2.0));
+    if (d > 1.0) discard;
+    vec3 ice = mix(vec3(0.97, 0.99, 1.0), vec3(0.40, 0.48, 0.56), smoothstep(0.1, 1.5, length(p - vec2(-0.35, 0.40))));
+    ice += 0.10 * (1.0 - smoothstep(0.0, 0.09, abs(d - 0.5)));
+    float shown = vG * (1.0 - smoothstep(0.90, 1.0, d));
+    gl_FragColor = vec4(min(ice, 1.0) * shown, shown);
+    return;
+  }
   if (vR < 0.0) {
     // The tail: shaded across its width only, so the overlapping pieces read as one thread.
     float w = length(p);
@@ -296,6 +324,16 @@ let rainLive = null;   // { mesh, texture, key, W, H }
 let drops = [];        // { x, y, r, vy } in wall px, y down; v3RainRun adds { born, go } (ms)
 let tail = [];         // { x, y, r, born }
 let rainRun = false;
+let hail = 0;          // 0..1, how strongly the ice shows; 0 = none falls
+let hailShow = 1;      // the last strength, for ice still melting once it stops
+let hailWords = null;  // () => [[left, top, right, bottom]] in wall px
+let words = [];
+let wordsAt = 0;
+let hailFrom = 0;
+let hailNext = 0;
+let stones = [];       // { x, y, r, h (s until it strikes), vx, vy, seed }
+let chips = [];        // { x, y, r, vx, vy, seed, born }
+let pile = [];         // { x, y, r, full, seed, born }
 let rainWake = null;
 let rainAmount = 0.5;
 let rainScale = 1;     // BOLD_SCALE with v3RainBold
@@ -330,6 +368,77 @@ function glintAt(d, H) {
   return rainGlint * Math.max(0, Math.min(1, room / (GLINT_FADE * k)));
 }
 
+/* 0..1: how much of a stone may show here, given the nearest word. */
+function iceRoom(x, y, r) {
+  let room = 1;
+  for (const [l, t, rt, b] of words) {
+    const d = Math.hypot(Math.max(l - x, 0, x - rt), Math.max(t - y, 0, y - b)) - r;
+    room = Math.min(room, clamp01((d - WORD_PAD) / WORD_FADE));
+  }
+  return room;
+}
+
+function strike(s, now) {
+  s.vy = -120 - Math.random() * 200;
+  s.vx = (Math.random() - 0.5) * 260;
+  for (let i = 0; i < 9; i++) {
+    const way = Math.random() * Math.PI * 2;
+    const v = s.r * (2 + Math.random() * 5);
+    chips.push({ x: s.x, y: s.y, r: s.r * (0.08 + Math.random() * 0.1) + 1, vx: Math.cos(way) * v, vy: Math.sin(way) * v, seed: Math.random(), born: now });
+  }
+  if (drops.length < BOLD_MAX && Math.random() < 0.7) drops.push({ x: s.x, y: s.y + s.r * 0.5, r: 6 + s.r * 0.4, vy: 0, born: now, go: now + 800 + Math.random() * 3000 });
+}
+
+function hailStep(dt, now) {
+  const { W, H } = rainLive;
+  if (now - wordsAt > 250) { words = hailWords?.() ?? []; wordsAt = now; }
+  if (hail && (now - hailFrom) % FLURRY_EVERY_MS < FLURRY_MS && now >= hailNext) {
+    hailNext = now + 100 + Math.random() * 420;
+    const r = 9 + Math.random() * Math.random() * 22;
+    for (let tries = 0; tries < 20; tries++) {
+      const x = Math.random() * W;
+      const y = Math.random() * H * 0.85;
+      if (iceRoom(x, y, r * 2) < 1) continue;
+      stones.push({ x, y, r, h: APPROACH_S, vx: 0, vy: 0, seed: Math.random() });
+      break;
+    }
+  }
+  stones = stones.filter((s) => {
+    if (s.h > 0) { s.h -= dt; if (s.h <= 0) strike(s, now); return true; }
+    s.vy += 1500 * dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    let floor = H - s.r * 0.8;
+    for (const p of pile) if (Math.abs(p.x - s.x) < (p.r + s.r) * 0.8) floor = Math.min(floor, p.y - (p.r + s.r) * 0.62);
+    // Past the top of the heap, or a full sill: it falls away.
+    if (s.vy > 0 && s.y >= floor && floor > H - 68 && pile.length < PILE_MAX && s.x > 0 && s.x < W) {
+      pile.push({ x: s.x, y: floor, r: s.r, full: s.r, seed: s.seed, born: now });
+      return false;
+    }
+    return s.y - s.r < H;
+  });
+  for (const p of pile) {
+    p.r = p.full * (1 - clamp01((now - p.born - MELT_AFTER_MS) / MELT_MS));
+    if (p.y + p.r * 0.8 >= H) continue;
+    // What it lay on has melted: it drops, or rolls off its neighbour.
+    const on = pile.find((o) => o !== p && o.y > p.y && Math.hypot(o.x - p.x, o.y - p.y) < (p.r + o.r) * 0.9);
+    if (on) p.x += (p.x < on.x ? -40 : 40) * dt;
+    else p.y = Math.min(H - p.r * 0.8, p.y + 90 * dt);
+  }
+  pile = pile.filter((p) => p.r > 1.5);
+  for (const c of chips) { c.vy += 300 * dt; c.x += c.vx * dt; c.y += c.vy * dt; }
+  chips = chips.filter((c) => now - c.born < CHIP_MS);
+}
+
+/* Every piece of ice as { x, y, r, seed, a }. */
+const ice = (now) => [
+  ...pile.map((p) => ({ ...p, a: 1 })),
+  ...stones.map((s) => (s.h > 0 ? { ...s, r: s.r * (1 + s.h * 7), a: 1 - s.h * 4 } : { ...s, a: 1 })),
+  ...chips.map((c) => ({ ...c, a: 1 - (now - c.born) / CHIP_MS }))
+].slice(0, ICE_MAX);
+
+const icy = () => Boolean(hail) || stones.length + pile.length + chips.length > 0;
+
 function drawRain() {
   const { mesh, W, H } = rainLive;
   const now = performance.now();
@@ -346,11 +455,20 @@ function drawRain() {
     glint.array[i] = inTail ? 0 : glintAt(d, H);
     run.array[i] = inTail ? -1 : rainRun ? Math.min(1, d.vy / 120) : 0;
   });
+  let count = tail.length + drops.length;
+  for (const p of icy() ? ice(now) : []) {
+    pos.array[count * 3] = (p.x / W) * 2 - 1;
+    pos.array[count * 3 + 1] = 1 - (p.y / H) * 2;
+    size.array[count] = p.r * 2;
+    glint.array[count] = p.a * hailShow * iceRoom(p.x, p.y, p.r);
+    run.array[count] = -2 - p.seed;
+    count += 1;
+  }
   run.needsUpdate = true;
   glint.needsUpdate = true;
   pos.needsUpdate = true;
   size.needsUpdate = true;
-  mesh.geometry.setDrawRange(0, tail.length + drops.length);
+  mesh.geometry.setDrawRange(0, count);
   renderer.render(scene, camera);
   rainFrames += 1;
 }
@@ -382,6 +500,7 @@ function letGo(now) {
 function slide(dt, now) {
   const { H } = rainLive;
   if (rainRun) letGo(now);
+  if (icy()) hailStep(dt, now);
   for (const d of drops.filter((x) => x.vy > 0)) {
     if (rainRun) runDown(d, dt, now);
     else {
@@ -399,7 +518,7 @@ function slide(dt, now) {
   tail = tail.filter((t) => now - t.born < TAIL_MS).slice(-TAIL_MAX);
 }
 
-const moving = (now) => drops.some((d) => d.vy > 0) ||
+const moving = (now) => icy() || drops.some((d) => d.vy > 0) ||
   (rainRun && (tail.length > 0 || drops.some((d) => now >= d.go || (now >= d.born && now < d.born + LAND_MS + 50))));
 
 function startLoop() {
@@ -450,13 +569,21 @@ function burst() {
  * a transition holds the canvas: the caller asks again when the reveal ends.
  * `bold` draws the larger, harder-edged drops; `glint` 0..1 lets them catch the light;
  * `run` has every drop land, cling, and run down the glass.
+ * `hail` 0..1 is how strongly ice shows (0 = none; needs `run`); `words()` is where it may not.
  *
  * @returns {boolean}
  */
-export function rain({ host, before = null, photo, key, amount = 0.5, bold = false, glint = 0, run: runs = false }) {
+export function rain({ host, before = null, photo, key, amount = 0.5, bold = false, glint = 0, run: runs = false, hail: strength = 0, words: boxes = null }) {
   rainAmount = Math.max(0, Math.min(1, Number(amount) || 0));
   if (!host || typeof photo !== "function" || live || globeLive || !ensure()) return false;
-  if (rainLive && rainLive.key === key && canvas.parentNode === host) return true;
+  if (runs && strength && !hail) hailFrom = performance.now(); // a flurry straight away
+  hail = runs ? strength : 0;
+  if (hail) hailShow = hail;
+  hailWords = boxes;
+  if (rainLive && rainLive.key === key && canvas.parentNode === host) {
+    if (icy()) startLoop();
+    return true;
+  }
   rainStop();
   rainScale = bold ? BOLD_SCALE : 1;
   rainGlint = bold ? glint : 0;
@@ -469,8 +596,8 @@ export function rain({ host, before = null, photo, key, amount = 0.5, bold = fal
   host.insertBefore(canvas, before);
   const tex = texture(src);
   const geo = new BufferGeometry();
-  geo.setAttribute("position", new BufferAttribute(new Float32Array((BOLD_MAX + TAIL_MAX) * 3), 3));
-  for (const a of ["aSize", "aGlint", "aRun"]) geo.setAttribute(a, new BufferAttribute(new Float32Array(BOLD_MAX + TAIL_MAX), 1));
+  geo.setAttribute("position", new BufferAttribute(new Float32Array((BOLD_MAX + TAIL_MAX + ICE_MAX) * 3), 3));
+  for (const a of ["aSize", "aGlint", "aRun"]) geo.setAttribute(a, new BufferAttribute(new Float32Array(BOLD_MAX + TAIL_MAX + ICE_MAX), 1));
   const material = new ShaderMaterial({
     vertexShader: DROP_VERT,
     fragmentShader: DROP_FRAG,
@@ -494,8 +621,10 @@ export function rain({ host, before = null, photo, key, amount = 0.5, bold = fal
 
 /** Stop the rain and let go of its texture. `dry` also clears the drops off the glass. */
 export function rainStop({ dry = false } = {}) {
-  if (dry) drops = [];
+  if (dry) { drops = []; pile = []; hail = 0; }
   tail = [];
+  stones = [];
+  chips = [];
   clearTimeout(rainWake);
   rainWake = null;
   if (rainRaf) cancelAnimationFrame(rainRaf);
@@ -831,7 +960,8 @@ export function state() {
       tail: tail.length,
       runners: drops.filter((d) => rainRun && d.vy > 0).map((d) => ({ id: d.born, x: Math.round(d.x), y: Math.round(d.y), r: Math.round(d.r) })),
       running: rainRaf !== null,
-      frames: rainFrames
+      frames: rainFrames,
+      hail: { on: Boolean(hail), stones: stones.length, chips: chips.length, pile: pile.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), r: Math.round(p.r) })) }
     },
     globe: {
       on: Boolean(globeLive),

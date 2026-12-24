@@ -29,6 +29,14 @@ const FEEDS = {
   // asks the per-camera question instead — see motionCoverage.js.
   motionCoverage: { label: "Motion coverage", kind: "coverage" },
   weather: { label: "Weather", kind: "heartbeat", staleMs: 45 * 60 * 1000 },
+  /* The Bureau's warnings, read from Home Assistant. Dead 9-24 Dec 2026 while the sensor held
+     "0 warnings", which reads as all clear. */
+  bom: {
+    label: "Weather warnings",
+    kind: "bom",
+    entity: process.env.BOM_WARNINGS_ENTITY_ID || "sensor.nudgee_warnings",
+    staleMs: 60 * 60 * 1000
+  },
   calendar: { label: "Calendar", kind: "heartbeat", staleMs: 2 * 60 * 60 * 1000 },
   cameras: { label: "Camera snapshots", kind: "on-demand", failThreshold: 3 },
   ai: { label: "AI briefings", kind: "on-demand", failThreshold: 2 },
@@ -106,6 +114,20 @@ export function stateFeedLevel(entity, entityId = "sensor") {
   if (entity.state === "on") return { level: "ok", detail: null };
   if (entity.state === "off") return { level: "error", detail: "internet is down" };
   return { level: "warn", detail: `router reports ${entity.state}` };
+}
+
+/**
+ * How old the Bureau's answer is: `response_timestamp` is stamped on every good fetch, and an
+ * unavailable sensor (which has none) is aged from when it went. A house without the
+ * integration has nothing to report. Pure; exported for the spec.
+ */
+export function bomFeedLevel(entity, staleMs, now = Date.now()) {
+  if (!entity) return { level: "ok", detail: null };
+  const at = Date.parse(entity.attributes?.response_timestamp ?? entity.last_changed ?? "");
+  if (!Number.isFinite(at)) return { level: "warn", detail: "no time on the last update" };
+  const age = now - at;
+  if (age <= staleMs) return { level: "ok", detail: null };
+  return { level: age > staleMs * 2 ? "error" : "warn", detail: `no update for ${formatAge(age)}` };
 }
 
 /**
@@ -190,6 +212,11 @@ function evaluateFeed(id) {
   if (config.kind === "state") {
     if (!haManager) return { level: "ok", detail: "HA disabled" };
     return stateFeedLevel(haManager.getState(config.entity), config.entity);
+  }
+
+  if (config.kind === "bom") {
+    if (!haManager) return { level: "ok", detail: "HA disabled" };
+    return bomFeedLevel(haManager.getState(config.entity), config.staleMs, now);
   }
 
   if (config.kind === "heartbeat") {
@@ -287,7 +314,7 @@ export function getHealth() {
     // Otherwise a fresh boot — or a look between the one-minute eval ticks —
     // reports the "ok" default at exactly the moment someone is asking why
     // nothing is loading.
-    const derived = config.kind === "state" || config.kind === "coverage";
+    const derived = config.kind === "state" || config.kind === "coverage" || config.kind === "bom";
     const view = derived ? evaluateFeed(id) : state;
     if (levels[view.level] > levels[overall]) overall = view.level;
     return {

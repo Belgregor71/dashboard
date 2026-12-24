@@ -75,6 +75,7 @@
 import { collectSources } from "../../js/services/candidateSources.js";
 import { initAttentionEngine, getSelection } from "../../js/services/attentionEngine.js";
 import { houseSnapshot } from "../../js/services/houseSnapshot.js";
+import { get as getContext } from "../../js/core/contextStore.js";
 import { MODE } from "../../js/services/attentionRank.js";
 import { attentionWeights, learnedDeparture } from "../../js/core/routineRuntime.js";
 import { heldNowcast } from "../../js/services/voiceSnapshot.js";
@@ -312,6 +313,11 @@ export function tickAttention(now = new Date()) {
     }),
     ...announced
   ];
+  // The glass (journey.js) draws hail off this. Warned AND storming: a warning alone is only a forecast.
+  const sky = getContext().weather;
+  if (state?.hailWarned && (sky?.thunder || sky?.category === "storm")) document.documentElement.dataset.hail = "1";
+  else if (globalThis.document) delete document.documentElement.dataset.hail;
+
   const mode = modeForPresence();
   /* The learned per-source nudge (routineRuntime, clamped −15…+10, ORDER only —
      never the displayed score). The incumbent's focusHero has always passed it;
