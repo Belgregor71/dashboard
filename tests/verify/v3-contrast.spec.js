@@ -427,6 +427,46 @@ const VARIANTS = {
   glass: { flags: { v3Archive: true, v3MemoryJourney: true, v3ColdGlass: true }, grounds: () => ["sky"], title: (g, p) => `the MEMORY JOURNEY under FROST (cold glass), ${p}` }
 };
 
+/* The rain on the glass RUNS (v3RainRun): a drop crossing the hour between two of MEASURE's
+   three frames read as an 87% "overlay" at 1.01:1 (2026-12-24, twice in one push). So animation
+   frames and timeouts (with the flag off, new drops land on one) are parked while the three are taken: the drops and their tails stay on the glass,
+   measured, and stand still. sweepSurface refuses a set the rain moved in. */
+const FRAME_HOLD = () => {
+  const raf = window.requestAnimationFrame.bind(window);
+  const caf = window.cancelAnimationFrame.bind(window);
+  const later = window.setTimeout.bind(window);
+  const unlater = window.clearTimeout.bind(window);
+  const parked = new Map();
+  const due = new Map(); // timeouts that came due while held
+  const moved = new Map(); // a parked callback's id -> the one it was re-requested under
+  let held = false;
+  window.requestAnimationFrame = (cb) => {
+    const id = raf((t) => (held ? parked.set(id, cb) : cb(t)));
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => { parked.delete(id); caf(moved.get(id) ?? id); };
+  window.setTimeout = (cb, ms, ...args) => {
+    if (typeof cb !== "function") return later(cb, ms, ...args);
+    const id = later(() => (held ? due.set(id, () => cb(...args)) : cb(...args)), ms);
+    return id;
+  };
+  window.clearTimeout = (id) => { due.delete(id); unlater(id); };
+  window.__holdFrames = (on) => {
+    held = on;
+    if (on) return;
+    moved.clear();
+    for (const [id, cb] of parked) moved.set(id, raf(cb));
+    parked.clear();
+    const run = [...due.values()];
+    due.clear();
+    for (const cb of run) later(cb, 0);
+  };
+};
+const RAIN_DRAWS = () => {
+  const t = window.__journey?.()?.transition;
+  return t?.rain?.on ? t.rain.frames : null;
+};
+
 async function bootV3(page, { ground, phase, variant = "off" }) {
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
@@ -460,6 +500,7 @@ async function bootV3(page, { ground, phase, variant = "off" }) {
   });
 
   await page.clock.setFixedTime(PHASES[phase]);
+  await page.addInitScript(FRAME_HOLD);
   await page.goto("/v3/");
   await page.waitForFunction(() => typeof window.__v3 === "function");
 
@@ -549,6 +590,12 @@ async function bootV3(page, { ground, phase, variant = "off" }) {
       const o = document.querySelector(".atmo-overlay");
       return o && document.documentElement.dataset.depth === "0" ? getComputedStyle(o).display : "not measured";
     }), "the overlay paints over the journey's photograph").toBe("none");
+    /* The rain on the glass is what falls here instead: wait until it IS falling (else the
+       words are measured on a dry photograph) and the opening reveal, which restarts it, is over. */
+    await expect.poll(() => page.evaluate(() => {
+      const j = window.__journey(), rain = j.transition?.rain;
+      return !j.timers.reveal && rain?.on === true && rain.frames > 5 && rain.drops > 0;
+    }), { timeout: 20_000 }).toBe(true);
   } else {
   if (fieldOwnsRain) {
     await expect.poll(async () => (await layerState())?.warmOpacity ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
@@ -1389,7 +1436,9 @@ async function sweepSurface(page, surface) {
     /* Three frames of one screen: glyphs white, glyphs black, glyphs gone. See
        MEASURE — the pair solves whatever is painted over the text, and their
        difference is a background-independent coverage mask. */
+    await page.evaluate(() => window.__holdFrames(true));
     const before = await page.evaluate(SCREEN);
+    const drawn = await page.evaluate(RAIN_DRAWS);
     await page.evaluate(SHADOWLESS);
     await page.evaluate(FORCE, "#fff");
     const lit = await page.screenshot({ type: "png" });
@@ -1405,16 +1454,18 @@ async function sweepSurface(page, surface) {
 
     const bare = await page.screenshot({ type: "png" });
     const after = await page.evaluate(DEPTH_NOW);
+    const redrawn = await page.evaluate(RAIN_DRAWS);
+    await page.evaluate(() => window.__holdFrames(false));
 
     // STRIP empties the words, so `bare` is checked on depth alone.
-    const held = before === between && before.split("|")[0] === after;
+    const held = before === between && before.split("|")[0] === after && drawn === redrawn;
     if (!held) {
-      console.log(`  RETAKE ${surface.id}: screen moved mid-capture (depth ${before.split("|")[0]} -> ${between.split("|")[0]} -> ${after}), attempt ${attempt}`);
+      console.log(`  RETAKE ${surface.id}: screen moved mid-capture (depth ${before.split("|")[0]} -> ${between.split("|")[0]} -> ${after}), rain draws ${drawn} -> ${redrawn}, attempt ${attempt}`);
       await page.evaluate(RESTORE);
       expect(
         attempt,
         `${surface.id}: the screen changed mid-capture ${TRIES} times running ` +
-        `(depth ${before.split("|")[0]} -> ${between.split("|")[0]} -> ${after}) — nothing measurable`
+        `(depth ${before.split("|")[0]} -> ${between.split("|")[0]} -> ${after}, rain draws ${drawn} -> ${redrawn}) — nothing measurable`
       ).toBeLessThan(TRIES);
       continue;
     }
