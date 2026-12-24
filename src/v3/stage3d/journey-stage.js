@@ -242,12 +242,12 @@ const RUN_LOSS = 0.00025; // of its size per px run: the water it leaves behind
    drop it would cost a word its contrast: it fades to nothing within WORD_PAD of one.
    shortcut: the loop runs for as long as there is ice; sleep between flurries if a long
    hailstorm ever shows up in /kiosk-metrics. */
-const ICE_MAX = 200;
-const PILE_MAX = 70;
-const FLURRY_MS = 12_000;
+const ICE_MAX = 340;
+const PILE_MAX = 110;
+const FLURRY_MS = 15_000;
 const FLURRY_EVERY_MS = 30_000;
-const APPROACH_S = 0.16;
-const CHIP_MS = 700;
+const APPROACH_S = 0.1;
+const CHIP_MS = 850;
 const MELT_AFTER_MS = 9000;
 const MELT_MS = 16_000;
 const WORD_PAD = 24;
@@ -379,22 +379,22 @@ function iceRoom(x, y, r) {
 }
 
 function strike(s, now) {
-  s.vy = -120 - Math.random() * 200;
-  s.vx = (Math.random() - 0.5) * 260;
-  for (let i = 0; i < 9; i++) {
+  s.vy = -260 - Math.random() * 380;
+  s.vx = (Math.random() - 0.5) * 760;
+  for (let i = 0; i < 15; i++) {
     const way = Math.random() * Math.PI * 2;
-    const v = s.r * (2 + Math.random() * 5);
+    const v = s.r * (4 + Math.random() * 10);
     chips.push({ x: s.x, y: s.y, r: s.r * (0.08 + Math.random() * 0.1) + 1, vx: Math.cos(way) * v, vy: Math.sin(way) * v, seed: Math.random(), born: now });
   }
-  if (drops.length < BOLD_MAX && Math.random() < 0.7) drops.push({ x: s.x, y: s.y + s.r * 0.5, r: 6 + s.r * 0.4, vy: 0, born: now, go: now + 800 + Math.random() * 3000 });
+  if (drops.length < BOLD_MAX && Math.random() < 0.4) drops.push({ x: s.x, y: s.y + s.r * 0.5, r: 6 + s.r * 0.4, vy: 0, born: now, go: now + 800 + Math.random() * 3000 });
 }
 
 function hailStep(dt, now) {
   const { W, H } = rainLive;
   if (now - wordsAt > 250) { words = hailWords?.() ?? []; wordsAt = now; }
   if (hail && (now - hailFrom) % FLURRY_EVERY_MS < FLURRY_MS && now >= hailNext) {
-    hailNext = now + 100 + Math.random() * 420;
-    const r = 9 + Math.random() * Math.random() * 22;
+    hailNext = now + 40 + Math.random() * 200;
+    const r = 10 + Math.random() * Math.random() * 32;
     for (let tries = 0; tries < 20; tries++) {
       const x = Math.random() * W;
       const y = Math.random() * H * 0.85;
@@ -433,7 +433,7 @@ function hailStep(dt, now) {
 /* Every piece of ice as { x, y, r, seed, a }. */
 const ice = (now) => [
   ...pile.map((p) => ({ ...p, a: 1 })),
-  ...stones.map((s) => (s.h > 0 ? { ...s, r: s.r * (1 + s.h * 7), a: 1 - s.h * 4 } : { ...s, a: 1 })),
+  ...stones.map((s) => (s.h > 0 ? { ...s, r: s.r * (1 + s.h * 16), a: 1 - s.h * 6 } : { ...s, a: 1 })),
   ...chips.map((c) => ({ ...c, a: 1 - (now - c.born) / CHIP_MS }))
 ].slice(0, ICE_MAX);
 
