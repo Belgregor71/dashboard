@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import { readFile, writeFile, appendFile, mkdir, rename } from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+import { reportSuccess, reportFailure } from "./healthService.js";
 
 /* ═══ CAMERA CAPTIONS — field-scan #3 "what did I miss", PHASE 1 (SHADOW) ═════
    A motion edge from a camera → wait for that camera's NEW event image → one
@@ -197,9 +198,15 @@ function armIdle() {
  * takes one request at a time (-np 1), so the two lanes queue, never overlap.
  */
 export async function askLocalVision(buffer, opts) {
-  const base = await ensureServer();
   try {
-    return await captionImage(base, buffer, opts);
+    const base = await ensureServer();
+    const answer = await captionImage(base, buffer, opts);
+    reportSuccess("vision");
+    return answer;
+  } catch (err) {
+    // The photo screen fails open, so a dead model has to show in health: it was silent 23 Nov - 24 Dec 2026.
+    reportFailure("vision", String(err?.message || err).slice(0, 120));
+    throw err;
   } finally {
     armIdle();
   }

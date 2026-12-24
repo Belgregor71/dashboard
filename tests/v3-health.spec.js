@@ -82,6 +82,14 @@ test.describe("the fault worth naming", () => {
     expect(fault.text).toBe("I'm not getting weather warnings from the Bureau.");
   });
 
+  test("a dead photo check is named, behind any fault the room feels first", () => {
+    const dead = feed("vision", "error", "3 consecutive failures");
+    expect(worstFault({ feeds: [dead] })).toMatchObject({
+      id: "vision", label: "Photo check off", text: "I can't check photos before they go up."
+    });
+    expect(worstFault({ feeds: [dead, feed("tts", "error")] }).id).toBe("tts");
+  });
+
   test("a feed this module has never heard of is still named", () => {
     // A feed the server grows later must not become invisible precisely
     // because it is new.
@@ -231,11 +239,13 @@ test.describe("the status readout", () => {
   test("the warnings feed takes a row only when it is late, so the box line keeps its place", async ({ page }) => {
     const nine = ["ha", "wan", "motion", "motionCoverage", "weather", "calendar", "cameras", "ai", "tts"].map((id) => feed(id, "ok"));
     let bom = { id: "bom", label: "Weather warnings", level: "ok", detail: null };
-    await bootV3(page, { health: { ...HEALTHY, feeds: [...nine, bom] } });
+    const vision = { id: "vision", label: "Photo check", level: "ok", detail: null };
+    await bootV3(page, { health: { ...HEALTHY, feeds: [...nine, bom, vision] } });
     const well = await showStatus(page);
     expect(well.rows).toBe(10);
     expect(well.text).toContain("g11");
     expect(well.text).not.toContain("Weather warnings");
+    expect(well.text).not.toContain("Photo check");
 
     bom = { ...bom, level: "error", detail: "no update for 361h 0m" };
     await page.route("**/api/system/health", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...HEALTHY, overall: "error", feeds: [bom, ...nine] }) }));

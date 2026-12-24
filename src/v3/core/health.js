@@ -110,7 +110,8 @@ const LINES = {
   bom: "I'm not getting weather warnings from the Bureau.",
   calendar: "The calendar stopped updating.",
   ai: "The briefing service isn't answering.",
-  tts: "I can't say anything out loud right now."
+  tts: "I can't say anything out loud right now.",
+  vision: "I can't check photos before they go up."
 };
 
 /* And the SHOWN half. ⚠ TWO REGISTERS FOR ONE FACT IS DELIBERATE, not a
@@ -136,7 +137,8 @@ const LABELS = {
   bom: "No weather warnings feed",
   calendar: "Calendar not updating",
   ai: "Briefings paused",
-  tts: "House voice off"
+  tts: "House voice off",
+  vision: "Photo check off"
 };
 
 /* Worst first. ⚠ This order is not severity for its own sake — it is the
@@ -144,7 +146,7 @@ const LABELS = {
    AI + news all fail SEPARATELY and the chip reads like three unrelated
    faults." Naming one cause is the whole job, so the wall shows the most
    upstream fault it can see and stays quiet about that fault's symptoms. */
-const PRIORITY = ["wan", "ha", "motion", "cameras", "weather", "bom", "calendar", "ai", "tts"];
+const PRIORITY = ["wan", "ha", "motion", "cameras", "weather", "bom", "calendar", "ai", "tts", "vision"];
 
 /* One fault, always. Two simultaneous faults are still one line on a wall that
    has room for one — `worstFault()` picks which — and one node means a changed

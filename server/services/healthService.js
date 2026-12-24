@@ -40,7 +40,8 @@ const FEEDS = {
   calendar: { label: "Calendar", kind: "heartbeat", staleMs: 2 * 60 * 60 * 1000 },
   cameras: { label: "Camera snapshots", kind: "on-demand", failThreshold: 3 },
   ai: { label: "AI briefings", kind: "on-demand", failThreshold: 2 },
-  tts: { label: "Text-to-speech", kind: "on-demand", failThreshold: 2 }
+  tts: { label: "Text-to-speech", kind: "on-demand", failThreshold: 2 },
+  vision: { label: "Photo check", kind: "on-demand", failThreshold: 3 }
 };
 
 // Matches the eufy binary sensors the frontend popups key off — any one of

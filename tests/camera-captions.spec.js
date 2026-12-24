@@ -3,8 +3,9 @@ import http from "node:http";
 import { EventEmitter } from "node:events";
 import {
   cameraForEntity, createCaptionLane, captionImage, prune, startCameraCaptions, captionStatus, spawnArgs,
-  PROMPT, RETENTION_MS, MAX_ROWS
+  askLocalVision, PROMPT, RETENTION_MS, MAX_ROWS
 } from "../server/services/cameraCaptions.js";
+import { getHealth } from "../server/services/healthService.js";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    CAMERA CAPTIONS — field-scan #3 Phase 1, shadow (services/cameraCaptions.js).
@@ -204,6 +205,37 @@ test.describe("captionImage", () => {
     await expect(captionImage(base, img("x"))).rejects.toThrow(/HTTP 500/);
     reply = { status: 200, body: { choices: [{ message: { content: "   " } }] } };
     await expect(captionImage(base, img("x"))).rejects.toThrow(/no text/);
+  });
+
+  test("a failing model shows in system health, and a working one clears it", async () => {
+    const vision = () => getHealth().feeds.find((f) => f.id === "vision");
+    const saved = process.env.CAPTION_URL;
+    try {
+      process.env.CAPTION_URL = base;
+      reply = { status: 500, body: { error: "boom" } };
+      await expect(askLocalVision(img("x"))).rejects.toThrow(/HTTP 500/);
+      expect(vision()).toMatchObject({ label: "Photo check", lastSuccessAt: null });
+      expect(vision().lastError).toContain("HTTP 500");
+      reply = { status: 200, body: { choices: [{ message: { content: "NO" } }] } };
+      expect(await askLocalVision(img("x"))).toBe("NO");
+      expect(vision().lastError).toBeNull();
+      expect(vision().lastSuccessAt).toBeGreaterThan(0);
+
+      // The 23 Nov failure itself: the server cannot be started at all.
+      delete process.env.CAPTION_URL;
+      const paths = ["SERVER", "MODEL", "MMPROJ"].map((k) => `CAPTION_LLAMA_${k}`);
+      const kept = paths.map((k) => process.env[k]);
+      paths.forEach((k) => delete process.env[k]);
+      try {
+        await expect(askLocalVision(img("x"))).rejects.toThrow(/no CAPTION_URL/);
+      } finally {
+        paths.forEach((k, i) => { if (kept[i] !== undefined) process.env[k] = kept[i]; });
+      }
+      expect(vision().lastError).toContain("no CAPTION_URL");
+    } finally {
+      if (saved === undefined) delete process.env.CAPTION_URL;
+      else process.env.CAPTION_URL = saved;
+    }
   });
 });
 
