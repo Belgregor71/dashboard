@@ -76,9 +76,9 @@ function selectorsOfRuleContaining(needle) {
    point of keeping this list here rather than widening the assertions.
 
    `media` is in the BOX list and then opts back out with `padding: 0; display:
-   block` — so it is excluded from the veil only. camera and sky are in neither. */
-const NO_BOX = ["camera", "sky"];
-const NO_VEIL = ["camera", "media", "sky"];
+   block` — so it is excluded from the veil only. camera, sky and dog-video are in neither. */
+const NO_BOX = ["camera", "dog-video", "sky"];
+const NO_VEIL = ["camera", "dog-video", "media", "sky"];
 
 test("every subject is in the shared box list", () => {
   const box = selectorsOfRuleContaining("padding: var(--safe);\n  overflow: hidden;");
