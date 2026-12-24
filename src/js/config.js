@@ -2314,8 +2314,10 @@ window.CONFIG = {
     // and with its sound, then rests. Asked for only: never scheduled, never at random.
     // The clips are private (data/dog-videos/, gitignored, copied to the box by hand);
     // without them the house says it cannot find that video.
+    // FLIPPED ON 2026-12-24 on the owner's word, after three clips played on the G11 with 0 dropped
+    // frames at full speed. Suite 2879/0 with it off.
     // Rollback: -> false, then a HARD reload of the kiosk.
-    v3DogVideos: false,
+    v3DogVideos: true,
   },
 
   /* --------------------------------------------------------------
