@@ -10,11 +10,13 @@
 
 import { playClip } from "../../js/core/tts.js";
 import { DEPTH, getDepth, setDepth } from "../core/depth.js";
+import { DOG_QUIET, isQuiet } from "../core/dog-schedule.js";
 import { getJson } from "./dom.js";
 
 const REST_MS = 5_000;      // on the last frame, before the wall goes back to resting
 const SLACK_MS = 30_000;    // for a clip that is slow to start or never ends
 const MAX_ENLARGE = 2.5;    // a small old clip stays a small sharp picture
+const LONGEST_MS = 120_000; // shortcut: the longest clip is 100 s, raise it if a longer one is added
 
 const seen = new Set();     // ids played since the page loaded; at most the whole collection
 
@@ -32,8 +34,13 @@ export function pickClip(clips, dogs, random = Math.random) {
   return clip;
 }
 
+/** No clips while the screen is off (owner, 2026-12-25), nor one that would run into it. */
+export function clipsAreOff(now = Date.now()) {
+  return isQuiet(new Date(now), DOG_QUIET) || isQuiet(new Date(now + LONGEST_MS), DOG_QUIET);
+}
+
 export async function showDogVideo(dogs) {
-  if (!dogs?.length) return null;
+  if (!dogs?.length || clipsAreOff()) return null;
   const clips = await getJson("/api/dog-videos");
   const clip = Array.isArray(clips) ? pickClip(clips, dogs) : null;
   if (!clip) return null;

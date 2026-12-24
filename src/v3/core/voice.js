@@ -31,6 +31,7 @@ import { castOn, liveVoice } from "./cast.js";
 import { setPhase, setFailure, trackSpeech } from "./presence-light.js";
 import { deepen, sustain, setDepth, getDepth, DEPTH } from "./depth.js";
 import { showSubject } from "../subjects/index.js";
+import { clipsAreOff } from "../subjects/dog-video.js";
 import { renderVocabularyCard } from "./vocabulary-card.js";
 import { setSaidText } from "./spread.js";
 import { vetoCurrent, restoreLastVeto } from "./ground.js";
@@ -892,7 +893,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
            answer, the fall-through below is unchanged. */
         // Never handed on for a dog they have lost: the model would make something up about it.
         const spoken = intent.id === "show.dog"
-          ? { speech: "I can't find that video.", refs: [] }
+          ? { speech: clipsAreOff() ? "The dog videos are off until five in the morning." : "I can't find that video.", refs: [] }
           : answer(intent, snap);
         if (spoken?.speech) {
           setPhase("speaking");

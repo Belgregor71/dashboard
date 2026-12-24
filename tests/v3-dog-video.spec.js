@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 
 import { test, expect } from "./fixtures/coverage.js";
 import { matchIntent } from "../src/js/services/localIntents.js";
-import { pickClip } from "../src/v3/subjects/dog-video.js";
+import { clipsAreOff, pickClip } from "../src/v3/subjects/dog-video.js";
 
 /* "Show me Boof" (features.v3DogVideos). The real clips are gitignored and private, so
    the page gets an invented one: two seconds of a test card and a tone. */
@@ -50,10 +50,10 @@ test("every clip gets a turn before one repeats, and two dogs means both of them
   expect(pickClip(clips, ["Brodie"], () => 0)).toBeNull();
 });
 
-async function bootV3(page, { on = true, clips = CLIPS } = {}) {
+async function bootV3(page, { on = true, clips = CLIPS, now = MIDDAY } = {}) {
   const state = { asked: 0, speaking: [], spoken: [], assist: 0, pageErrors: [] };
   page.on("pageerror", (err) => state.pageErrors.push(err.message));
-  await page.clock.setFixedTime(MIDDAY);
+  await page.clock.setFixedTime(now);
   await page.route("**/api/**", (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/dog-videos") {
@@ -151,6 +151,21 @@ test("no clips on the box: it says so, and never asks a model about a dog they l
   await ask(page, "show me boof");
   expect(state.asked).toBe(1);
   expect(state.spoken).toEqual(["I can't find that video."]);
+  expect(state.assist).toBe(0);
+  await expect(video(page)).toHaveCount(0);
+});
+
+test("clips are off from nine at night to five, and none starts that would run past nine", () => {
+  const off = (h, m) => clipsAreOff(new Date(2026, 5, 16, h, m).getTime());
+  expect([[5, 0], [12, 0], [20, 57]].map(([h, m]) => off(h, m))).toEqual([false, false, false]);
+  expect([[20, 59], [21, 0], [0, 0], [4, 59]].map(([h, m]) => off(h, m))).toEqual([true, true, true, true]);
+});
+
+test("asked at night: it says when, and no clip is fetched or played", async ({ page }) => {
+  const state = await bootV3(page, { now: new Date(2026, 5, 16, 23, 0) });
+  await ask(page, "show me boof");
+  expect(state.spoken).toEqual(["The dog videos are off until five in the morning."]);
+  expect(state.asked).toBe(0);
   expect(state.assist).toBe(0);
   await expect(video(page)).toHaveCount(0);
 });
