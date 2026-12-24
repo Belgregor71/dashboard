@@ -228,13 +228,24 @@ const BOLD_SCALE = 2.6;
 const GLINT_BAND = [380, 700];
 const GLINT_FADE = 40;
 
+/* features.v3RainRun — a drop lands, clings for a while, then runs down the glass leaving a wet
+   tail that thins and dries. The big ones go first; only a few run at once, so it stays calm.
+   Nothing vanishes: a full glass takes no new drops until some have run off. Once nothing
+   moves the loop stops, and a timer wakes it for the next landing or run. */
+const LAND_MS = 220;
+const TAIL_MS = 1800;
+const TAIL_MAX = 600;
+const RUN_LOSS = 0.00025; // of its size per px run: the water it leaves behind
+
 const DROP_VERT = `
 attribute float aSize;
 attribute float aGlint;
+attribute float aRun; // 0 resting, up to 1 running, -1 a piece of tail
+varying float vR;
 varying vec2 vC;
 varying float vS;
 varying float vG;
-void main() { vG = aGlint; vC = position.xy * 0.5 + 0.5; vS = aSize; gl_PointSize = aSize; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+void main() { vR = aRun; vG = aGlint; vC = position.xy * 0.5 + 0.5; vS = aSize; gl_PointSize = aSize; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 const DROP_FRAG = `
 uniform sampler2D uPhoto;
@@ -243,9 +254,23 @@ uniform float uBold;
 varying vec2 vC;
 varying float vS;
 varying float vG;
+varying float vR;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   p.y = -p.y;
+  if (vR < 0.0) {
+    // The tail: shaded across its width only, so the overlapping pieces read as one thread.
+    float w = length(p);
+    if (w > 1.0 || vS < 3.0) discard; // thinner than this it breaks into dots
+    vec3 here = texture2D(uPhoto, gl_FragCoord.xy / uRes).rgb;
+    vec3 bent = texture2D(uPhoto, (gl_FragCoord.xy - vec2(p.x * vS * 1.5, 0.0)) / uRes).rgb;
+    vec3 wet = min(bent * mix(0.45, 0.9, sqrt(1.0 - p.x * p.x)), here);
+    float e = 1.0 - smoothstep(0.7, 1.0, w);
+    gl_FragColor = vec4(wet * e, e);
+    return;
+  }
+  // Running, it is a teardrop: narrower, most of all at the top.
+  p.x *= 1.0 + vR * (0.12 + 0.9 * max(0.0, p.y) * max(0.0, p.y));
   // A drop sags: fuller below its middle than above.
   // (Bold keeps the whole outline inside the point: at 0.9 the bottom edge is cut flat.)
   vec2 q = vec2(p.x * mix(1.0, 1.08, uBold), p.y * (p.y < 0.0 ? mix(0.9, 1.0, uBold) : 1.15));
@@ -268,7 +293,10 @@ void main() {
 }`;
 
 let rainLive = null;   // { mesh, texture, key, W, H }
-let drops = [];        // { x, y, r, vy } in wall px, y down
+let drops = [];        // { x, y, r, vy } in wall px, y down; v3RainRun adds { born, go } (ms)
+let tail = [];         // { x, y, r, born }
+let rainRun = false;
+let rainWake = null;
 let rainAmount = 0.5;
 let rainScale = 1;     // BOLD_SCALE with v3RainBold
 let rainGlint = 0;     // 0..1, how bright a glint may be; 0 = drops only darken
@@ -280,9 +308,16 @@ let rainFrames = 0;
 const gapMs = () => 9000 - 6000 * rainAmount;
 
 function spawn(n, W, H) {
+  const now = performance.now();
+  if (rainRun) n = Math.min(n, BOLD_MAX - drops.length);
   for (let i = 0; i < n; i++) {
     const big = Math.random() < 0.12;
-    drops.push({ x: Math.random() * W, y: Math.random() * H * 0.95, r: rainScale * (big ? 9 + Math.random() * 6 : 3 + Math.random() * 5), vy: 0 });
+    const d = { x: Math.random() * W, y: Math.random() * H * 0.95, r: rainScale * (big ? 9 + Math.random() * 6 : 3 + Math.random() * 5), vy: 0 };
+    if (rainRun) {
+      d.born = now + Math.random() * gapMs(); // landing one by one, not all together
+      d.go = d.born + (big ? 800 + Math.random() * 2200 : 3000 + Math.random() * 11000);
+    }
+    drops.push(d);
   }
   while (drops.length > (rainScale > 1 ? BOLD_MAX : RAIN_MAX)) drops.shift(); // the oldest dries
 }
@@ -297,54 +332,106 @@ function glintAt(d, H) {
 
 function drawRain() {
   const { mesh, W, H } = rainLive;
+  const now = performance.now();
+  const run = mesh.geometry.attributes.aRun;
   const glint = mesh.geometry.attributes.aGlint;
   const pos = mesh.geometry.attributes.position;
   const size = mesh.geometry.attributes.aSize;
-  drops.forEach((d, i) => {
+  // The tails first, so a drop is drawn over its own.
+  [...tail, ...drops].forEach((d, i) => {
+    const inTail = i < tail.length;
     pos.array[i * 3] = (d.x / W) * 2 - 1;
     pos.array[i * 3 + 1] = 1 - (d.y / H) * 2;
-    size.array[i] = d.r * 2;
-    glint.array[i] = glintAt(d, H);
+    size.array[i] = d.r * 2 * (inTail ? Math.max(0, 1 - (now - d.born) / TAIL_MS) : landed(d, now));
+    glint.array[i] = inTail ? 0 : glintAt(d, H);
+    run.array[i] = inTail ? -1 : rainRun ? Math.min(1, d.vy / 120) : 0;
   });
+  run.needsUpdate = true;
   glint.needsUpdate = true;
   pos.needsUpdate = true;
   size.needsUpdate = true;
-  mesh.geometry.setDrawRange(0, drops.length);
+  mesh.geometry.setDrawRange(0, tail.length + drops.length);
   renderer.render(scene, camera);
   rainFrames += 1;
 }
 
+/* How much of its size a drop has: 0 before it lands, all of it LAND_MS after. */
+const landed = (d, now) => (!rainRun ? 1 : now < d.born ? 0 : 0.35 + 0.65 * outCubic(clamp01((now - d.born) / LAND_MS)));
+
+/* One step of a run: it catches and lets go on its way down, wanders, thins, and wets the glass. */
+function runDown(d, dt, now) {
+  const catchy = 0.5 + 0.5 * Math.sin(d.y * 0.021 + d.go) * Math.sin(d.y * 0.0083 + d.born);
+  const pace = SLIDE_MAX_PX_S * Math.min(1, d.r / (9 * rainScale)) * (0.2 + 0.8 * catchy);
+  d.vy += (pace - d.vy) * Math.min(1, 4 * dt);
+  const dy = d.vy * dt;
+  const dx = (Math.sin(d.y * 0.013 + d.go) + 0.6 * Math.sin(d.y * 0.031)) * 0.12 * dy;
+  const r = d.r * 0.4;
+  const n = Math.ceil(dy / Math.max(2, r * 0.5));
+  for (let i = 0; i < n; i++) tail.push({ x: d.x + (dx * i) / n, y: d.y + (dy * i) / n - d.r * 0.4, r, born: now });
+  d.x += dx;
+  d.y += dy;
+  d.r = Math.max(Math.min(d.r, 4 * rainScale), d.r * (1 - RUN_LOSS * dy));
+}
+
+function letGo(now) {
+  let free = 2 + Math.round(4 * rainAmount) - drops.filter((d) => d.vy > 0).length;
+  for (const d of drops) if (free > 0 && d.vy === 0 && now >= d.go) { d.vy = 1; free -= 1; }
+}
+
 /* One step of the sliders: they speed up, wander a little, swallow what they touch. */
-function slide(dt) {
+function slide(dt, now) {
   const { H } = rainLive;
+  if (rainRun) letGo(now);
   for (const d of drops.filter((x) => x.vy > 0)) {
-    d.vy = Math.min(SLIDE_MAX_PX_S, d.vy + 500 * dt);
-    d.y += d.vy * dt;
-    d.x += Math.sin(d.y * 0.03) * 0.4;
+    if (rainRun) runDown(d, dt, now);
+    else {
+      d.vy = Math.min(SLIDE_MAX_PX_S, d.vy + 500 * dt);
+      d.y += d.vy * dt;
+      d.x += Math.sin(d.y * 0.03) * 0.4;
+    }
     drops = drops.filter((o) => {
-      if (o === d || o.vy > 0 || Math.hypot(o.x - d.x, o.y - d.y) > d.r + o.r) return true;
+      if (o === d || o.vy > 0 || o.born > now || Math.hypot(o.x - d.x, o.y - d.y) > d.r + o.r) return true;
       d.r = Math.min(18 * rainScale, Math.hypot(d.r, o.r * 0.7));
       return false;
     });
   }
   drops = drops.filter((d) => d.y - d.r <= H);
+  tail = tail.filter((t) => now - t.born < TAIL_MS).slice(-TAIL_MAX);
+}
+
+const moving = (now) => drops.some((d) => d.vy > 0) ||
+  (rainRun && (tail.length > 0 || drops.some((d) => now >= d.go || (now >= d.born && now < d.born + LAND_MS + 50))));
+
+function startLoop() {
+  if (rainRaf || !rainLive) return;
+  rainLast = performance.now();
+  rainRaf = requestAnimationFrame(rainLoop);
+}
+
+/* Nothing moves: sleep until the next drop lands or lets go. */
+function sleep(now) {
+  clearTimeout(rainWake);
+  const next = Math.min(...drops.map((d) => (now < d.born ? d.born : d.go)));
+  if (Number.isFinite(next)) rainWake = setTimeout(startLoop, Math.max(0, next - now) + 1);
 }
 
 function rainLoop(now) {
   rainRaf = null;
   if (!rainLive) return;
-  if (now - rainLast >= RAIN_GAP_MS) {
-    slide(Math.min(0.2, (now - rainLast) / 1000));
+  if (now - rainLast >= (rainRun ? FRAME_GAP_MS : RAIN_GAP_MS)) {
+    slide(Math.min(0.2, (now - rainLast) / 1000), now);
     rainLast = now;
     drawRain();
   }
   // The canvas keeps its last frame once nothing moves.
-  if (drops.some((d) => d.vy > 0)) rainRaf = requestAnimationFrame(rainLoop);
+  if (moving(now)) rainRaf = requestAnimationFrame(rainLoop);
+  else if (rainRun) sleep(now);
 }
 
 function burst() {
   rainTimer = setTimeout(burst, gapMs());
   spawn((1 + Math.round(rainAmount * 3)) * (rainScale > 1 ? 2 : 1), rainLive.W, rainLive.H);
+  if (rainRun) { startLoop(); return; } // each drop knows when it lands and when it runs
   if (Math.random() < 0.2 + 0.4 * rainAmount) {
     const big = drops.filter((d) => d.vy === 0 && d.r >= 9 * rainScale).sort((a, b) => b.r - a.r)[0];
     if (big) big.vy = 1;
@@ -361,17 +448,19 @@ function burst() {
  * `photo()` returns a wall-sized 2D canvas of the frame as the wall shows it; it is
  * only called when `key` changes (a new photograph, night coming on). Refused while
  * a transition holds the canvas: the caller asks again when the reveal ends.
- * `bold` draws the larger, harder-edged drops; `glint` 0..1 lets them catch the light.
+ * `bold` draws the larger, harder-edged drops; `glint` 0..1 lets them catch the light;
+ * `run` has every drop land, cling, and run down the glass.
  *
  * @returns {boolean}
  */
-export function rain({ host, before = null, photo, key, amount = 0.5, bold = false, glint = 0 }) {
+export function rain({ host, before = null, photo, key, amount = 0.5, bold = false, glint = 0, run: runs = false }) {
   rainAmount = Math.max(0, Math.min(1, Number(amount) || 0));
   if (!host || typeof photo !== "function" || live || globeLive || !ensure()) return false;
   if (rainLive && rainLive.key === key && canvas.parentNode === host) return true;
   rainStop();
   rainScale = bold ? BOLD_SCALE : 1;
   rainGlint = bold ? glint : 0;
+  rainRun = runs;
   const src = photo();
   if (!src) return false;
   const W = src.width;
@@ -380,9 +469,8 @@ export function rain({ host, before = null, photo, key, amount = 0.5, bold = fal
   host.insertBefore(canvas, before);
   const tex = texture(src);
   const geo = new BufferGeometry();
-  geo.setAttribute("position", new BufferAttribute(new Float32Array(BOLD_MAX * 3), 3));
-  geo.setAttribute("aSize", new BufferAttribute(new Float32Array(BOLD_MAX), 1));
-  geo.setAttribute("aGlint", new BufferAttribute(new Float32Array(BOLD_MAX), 1));
+  geo.setAttribute("position", new BufferAttribute(new Float32Array((BOLD_MAX + TAIL_MAX) * 3), 3));
+  for (const a of ["aSize", "aGlint", "aRun"]) geo.setAttribute(a, new BufferAttribute(new Float32Array(BOLD_MAX + TAIL_MAX), 1));
   const material = new ShaderMaterial({
     vertexShader: DROP_VERT,
     fragmentShader: DROP_FRAG,
@@ -400,12 +488,16 @@ export function rain({ host, before = null, photo, key, amount = 0.5, bold = fal
   drawRain();
   canvas.style.display = "block";
   rainTimer = setTimeout(burst, gapMs());
+  if (rainRun) startLoop();
   return true;
 }
 
 /** Stop the rain and let go of its texture. `dry` also clears the drops off the glass. */
 export function rainStop({ dry = false } = {}) {
   if (dry) drops = [];
+  tail = [];
+  clearTimeout(rainWake);
+  rainWake = null;
   if (rainRaf) cancelAnimationFrame(rainRaf);
   rainRaf = null;
   clearTimeout(rainTimer);
@@ -736,6 +828,8 @@ export function state() {
       on: Boolean(rainLive),
       drops: drops.length,
       sliding: drops.filter((d) => d.vy > 0).length,
+      tail: tail.length,
+      runners: drops.filter((d) => rainRun && d.vy > 0).map((d) => ({ id: d.born, x: Math.round(d.x), y: Math.round(d.y), r: Math.round(d.r) })),
       running: rainRaf !== null,
       frames: rainFrames
     },

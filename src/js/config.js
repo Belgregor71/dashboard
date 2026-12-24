@@ -1414,6 +1414,11 @@ window.CONFIG = {
     // Rollback: v3RainBold: false, then a HARD reload of the kiosk.
     v3RainBold: true,
 
+    // Droplets that run: each one lands, clings for a moment, then trails down the glass leaving a
+    // wet tail that dries behind it, instead of just appearing. Owner, 2026-12-24. Drawn by
+    // journey-stage.js. Needs v3RainGlass. Off: the drops as before (a big one slides now and then).
+    v3RainRun: false,
+
     // Cold glass (round 2, Phase E): mist on a humid morning (90%+), frost at or below
     // 8 °C, on the wall's edges over the journey photograph, clearing as the sun climbs
     // (gone by 10° altitude). One static SVG layer (src/v3/assets/glass-*.svg) under the

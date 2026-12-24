@@ -22,7 +22,7 @@ const at = (id) => ({ id, aspect: 1, localDateTime: "2019-07-06T09:00:00Z", city
 const STRIPES = svg(`<rect width="900" height="900" fill="#101010"/>` +
   Array.from({ length: 30 }, (_, i) => `<rect x="${i * 30}" width="15" height="900" fill="#f4f4f4"/>`).join(""));
 
-async function boot(page, { on, photos = PHOTOS, dropsOnly = false, bold = false }) {
+async function boot(page, { on, photos = PHOTOS, dropsOnly = false, bold = false, run = false }) {
   const errors = [];
   const chunks = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -44,6 +44,7 @@ async function boot(page, { on, photos = PHOTOS, dropsOnly = false, bold = false
         `\nwindow.CONFIG.features.v3JourneyGlobe = false;` +
         `\nwindow.CONFIG.features.v3RainDropsOnly = ${dropsOnly};` +
         `\nwindow.CONFIG.features.v3RainBold = ${bold};` +
+        `\nwindow.CONFIG.features.v3RainRun = ${run};` +
         `\nwindow.CONFIG.features.v3RainGlass = ${on};\n`
     });
   });
@@ -299,8 +300,8 @@ test("an exchange mid-rain carries the drops onto the new photograph", async ({ 
 /* features.v3RainBold: bigger drops, and a glint that LIGHTENS. The shades under the words
    were solved against the dry photograph, so light is allowed only in the band no word sits
    in (y 380-700), never above or below it, and nowhere at all behind a card. */
-async function wetAgainstDry(page, { bold, depth = 0 }) {
-  await boot(page, { on: true, dropsOnly: true, bold, photos: { "s-1": STRIPES, "s-2": STRIPES } });
+async function wetAgainstDry(page, { bold, run = false, depth = 0 }) {
+  await boot(page, { on: true, dropsOnly: true, bold, run, photos: { "s-1": STRIPES, "s-2": STRIPES } });
   await expect.poll(() => page.evaluate(() => typeof window.__journey().transition), { timeout: 10_000 }).toBe("object");
   await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" +
     // Only the photograph and its drops: the words and shades come and go between the two shots.
@@ -312,7 +313,9 @@ async function wetAgainstDry(page, { bold, depth = 0 }) {
   await startRain(page);
   if (depth) await expect.poll(() => page.evaluate(() => Boolean(document.querySelector(".photo > .journey__gl")))).toBe(true);
   // Past the bold cap's half, so drops lie in every band.
-  await expect.poll(async () => (await rainState(page)).drops, { timeout: 25_000 }).toBeGreaterThan(bold ? 40 : 18);
+  await expect.poll(async () => (await rainState(page)).drops, { timeout: 25_000 }).toBeGreaterThan(run ? 15 : bold ? 40 : 18);
+  // Several runs under way, so tails lie over the wall when it is judged.
+  if (run) await expect.poll(async () => (await rainState(page)).tail, { timeout: 25_000 }).toBeGreaterThan(80);
   const wet = await page.screenshot();
   await page.evaluate(() => window.__v3Atmo.force({ rain: null }));
   await expect.poll(async () => (await rainState(page)).on).toBe(false);
@@ -360,3 +363,57 @@ test("v3RainBold OFF: the small drops, no glint", async ({ page }) => {
   expect(d.touched, JSON.stringify(d)).toBeLessThan(8000);
   expect(Math.max(d.band, d.words), JSON.stringify(d)).toBeLessThan(12);
 });
+
+/* features.v3RainRun: a drop lands, clings, then runs down the glass with a wet tail behind it. */
+test("v3RainRun ON: a drop runs DOWN the glass, leaves a tail, and is gone off the bottom", async ({ page }) => {
+  const { errors } = await boot(page, { on: true, dropsOnly: true, bold: true, run: true });
+  await startRain(page);
+  await expect.poll(async () => (await rainState(page)).runners.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  const first = (await rainState(page)).runners[0];
+  const ys = [first.y];
+  let tail = 0;
+  await expect.poll(async () => {
+    const s = await rainState(page);
+    const me = s.runners.find((r) => r.id === first.id);
+    if (me) { ys.push(me.y); tail = Math.max(tail, s.tail); }
+    return Boolean(me);
+  }, { timeout: 25_000, intervals: [100] }).toBe(false);
+  expect(ys.length, "seen on its way").toBeGreaterThan(2);
+  expect(ys.every((y, i) => i === 0 || y >= ys[i - 1]), ys.join()).toBe(true);
+  expect(ys.at(-1), ys.join()).toBeGreaterThan(900);
+  expect(tail).toBeGreaterThan(10);
+  await page.evaluate(() => window.__v3Atmo.force({ rain: null }));
+  await expect.poll(() => rainState(page), { timeout: 5_000 })
+    .toMatchObject({ on: false, drops: 0, tail: 0, running: false, memory: { geometries: 0, textures: 0 } });
+  expect(errors).toEqual([]);
+});
+
+test("v3RainRun ON: with every drop clinging the loop sleeps, and wakes itself for the run", async ({ page }) => {
+  await boot(page, { on: true, dropsOnly: true, bold: true, run: true });
+  // Small drops landing at once and clinging 3 s; bursts are 6.9 s apart in light rain.
+  await page.evaluate(() => { let i = 0; Math.random = () => [0.5, 0.5, 0.3, 0.5, 0, 0][i++ % 6]; });
+  await startRain(page, "light");
+  await expect.poll(async () => { const s = await rainState(page); return s.drops > 0 && !s.running; }, { timeout: 5_000, intervals: [50] }).toBe(true);
+  const f0 = (await rainState(page)).frames;
+  await page.waitForTimeout(1000);
+  expect((await rainState(page)).frames - f0, "a loop left running is ~30").toBeLessThanOrEqual(1);
+  // Before the next burst (6.9 s after the start), which would wake the loop for it.
+  await expect.poll(async () => (await rainState(page)).runners.length, { timeout: 3_000, intervals: [50] }).toBeGreaterThan(0);
+});
+
+test("v3RainRun OFF: the drops do as they did, no tail", async ({ page }) => {
+  await boot(page, { on: true, dropsOnly: true, bold: true });
+  await page.evaluate(() => { Math.random = () => 0.01; });
+  await startRain(page);
+  await expect.poll(async () => (await rainState(page)).sliding, { timeout: 10_000 }).toBeGreaterThan(0);
+  expect(await rainState(page)).toMatchObject({ tail: 0, runners: [] });
+});
+
+for (const depth of [0, 1]) {
+  test(`v3RainRun ON: runs and tails never lighten the ground under the words (depth ${depth})`, async ({ page }) => {
+    const d = await wetAgainstDry(page, { bold: true, run: true, depth });
+    expect(d.darkWords, JSON.stringify(d)).toBeGreaterThan(30);
+    expect(d.words, JSON.stringify(d)).toBeLessThan(12);
+    if (depth) expect(d.band, JSON.stringify(d)).toBeLessThan(12);
+  });
+}

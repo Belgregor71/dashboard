@@ -515,6 +515,8 @@ function syncGlass() {
    lives in the top frame; upgrade if that is ever noticed. */
 // features.v3RainBold — larger, clearer drops, with a glint away from the words.
 const rainBold = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainBold);
+// features.v3RainRun — every drop lands, clings, then runs down the glass.
+const rainRun = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainRun);
 
 /* The ground photograph a card sits on (.photo), as the wall shows it: every shown <img>
    in paint order, each object-fit: cover in its own box (a diptych has two). */
@@ -558,6 +560,7 @@ function syncRain() {
       key: `card|${ground.map((i) => i.src).join("|")}`,
       amount: parseFloat(root.style.getPropertyValue("--atmo-rain")) || 0.5,
       bold: rainBold(), // no glint: a card's words can be anywhere
+      run: rainRun(),
       photo: () => composeGround(ground, W, H)
     });
     return;
@@ -568,6 +571,7 @@ function syncRain() {
     key: `${seq}|${night}`,
     amount: parseFloat(root.style.getPropertyValue("--atmo-rain")) || 0.5,
     bold: rainBold(),
+    run: rainRun(),
     glint: night ? 0.5 : 1,
     photo: () => compose(frame, W, H, 1, night ? 0.72 : 1)
   });
