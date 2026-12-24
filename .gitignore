@@ -77,6 +77,8 @@ data/brief-log.jsonl.tmp
 # A floor plan with camera coverage on it, and this repo is public.
 data/house-plan/
 data/cast/
+# Family videos (server/routes/dogVideos.js).
+data/dog-videos/
 
 # Playwright MCP tool artifacts
 .playwright-mcp/

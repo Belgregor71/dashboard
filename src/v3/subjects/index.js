@@ -13,7 +13,7 @@
 
    ── The contract, as of Phase 4 ─────────────────────────────────────────────
 
-   A subject is `(ctx) => { node, teardown, speech?, refs? } | null`, sync or
+   A subject is `(ctx) => { node, teardown, speech?, refs?, holdMs? } | null`, sync or
    async. It BUILDS its node; this file MOUNTS it. That split is what stops six
    modules each having their own opinion about `replaceChildren`, and it means
    the "did anything actually mount" check lives in exactly one place — the
@@ -42,6 +42,7 @@ import { showStatus } from "./status.js";
 import { attachCameraPlan } from "./camera-plan.js";
 import { showLapse } from "./day-lapse.js";
 import { showRobot } from "./robot-plan.js";
+import { showDogVideo } from "./dog-video.js";
 import { record } from "../core/feature-census.js";
 import { arbiterOn, mayTakeStage, claimStage, releaseStage, noteSuperseded } from "../../js/core/arbiter.js";
 import { logStageOpen, logStageClose } from "../core/presentation-log.js";
@@ -203,6 +204,7 @@ const REGISTRY = {
   "show.day": (_intent, snapshot) => showDay(snapshot),
   "show.tonight": (_intent, snapshot) => showDay(snapshot),
   "show.lapse": () => showLapse(),   // gated at the matcher, as the note below explains
+  "show.dog": (intent) => showDogVideo(intent.slots?.dogs),
   "show.robot": () => showRobot(),   // opened by "where's the vacuum" in core/voice.js, which reads the flag
   /* ⚠ DELIBERATELY NOT FLAG-GATED, though both are flag-gated features. The gate
      lives in localIntents' matcher, which is the single place that decides
@@ -232,7 +234,7 @@ const REGISTRY = {
 /**
  * Show the subject an intent named.
  *
- * @returns {Promise<false|{speech: string|null, refs: string[]}>} false means
+ * @returns {Promise<false|{speech: string|null, refs: string[], holdMs: number|null}>} false means
  *          "nothing to show" — the caller falls through rather than leaving the
  *          screen empty and confident. A truthy result carries whatever the
  *          subject wants said about itself, which is usually nothing.
@@ -300,7 +302,7 @@ export async function showSubject(intent, snapshot, { author = null } = {}) {
   logStageOpen(intent.id, author);   // HOUSE-MIND S6a; a no-op with v3PresentationLog off
   record("subject", intent.id, "shown");
 
-  return { speech: built.speech ?? null, refs: built.refs ?? [] };
+  return { speech: built.speech ?? null, refs: built.refs ?? [], holdMs: built.holdMs ?? null };
 }
 
 /** Every id the registry can build, for the feature census roster.

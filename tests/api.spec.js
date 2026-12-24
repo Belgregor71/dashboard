@@ -792,6 +792,14 @@ test.describe("feeds", () => {
   });
 
   /* No plan on most machines (it is gitignored), and the wall must survive that. */
+  test("GET /api/dog-videos", async ({ request }) => {
+    const { status, body } = await expectJson(request, "/api/dog-videos", { statuses: [200, 404] });
+    if (status === 200) for (const clip of body) expect(Object.keys(clip)).toEqual(expect.arrayContaining(["id", "dogs", "date", "seconds", "width", "height"]));
+    for (const id of ["ffff", "..%2Findex", "index.json", "..%2F..%2F.env"]) {
+      expect((await request.get(`/api/dog-videos/${id}`)).status(), id).toBe(404);
+    }
+  });
+
   test("GET /api/house-plan", async ({ request }) => {
     const { status, body } = await expectJson(request, "/api/house-plan", { statuses: [200, 404] });
     if (status === 404) return expect(typeof body.error).toBe("string");

@@ -989,6 +989,25 @@ body[data-holiday] .photo::after {
   z-index: 1;                    /* over the caption band below, never under it */
 }
 
+/* ── A dog's video (subjects/dog-video.js, features.v3DogVideos) ────────────
+   The whole picture, never cropped; an upright phone clip rests on its own soft colours.
+─────────────────────────────────────────────────────────────────────────── */
+.subject--dog-video { background: var(--scrim-base); }
+.dog-video__backdrop { opacity: 0.4; }
+.dog-video__clip {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* The name and its shade go after a few seconds, and leave the picture alone. */
+.subject--dog-video .subject__caption,
+.subject--dog-video::after { animation: dog-video-name var(--m-calm) var(--ease) 6s forwards; }
+@keyframes dog-video-name { to { opacity: 0; } }
+
 /* ── The camera plan (subjects/camera-plan.js, features.v3CameraPlan) ───────
    The illustration is a daytime picture, so the sun lands on it here: the side
    away from the real sun falls into shade, and after dark the whole plate drops,
@@ -1184,6 +1203,7 @@ body[data-holiday] .photo::after {
    only the strip the words are actually on.
 ─────────────────────────────────────────────────────────────────────────── */
 .subject--camera::after,
+.subject--dog-video::after,
 .subject--media::after {
   content: "";
   position: absolute;

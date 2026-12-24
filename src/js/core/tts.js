@@ -400,6 +400,40 @@ export function createSpeech({ rate = 0.92, volume = 1.0, onAudio = null, author
   return self;
 }
 
+/**
+ * Play a recording that carries its own sound as if the house were speaking: it holds
+ * the air, the microphone treats it as our voice, and barge-in or a new utterance stops it.
+ *
+ * @returns {{ done: Promise<void>, stop: () => void }} `done` settles however it ends.
+ */
+export function playClip(media, { author = null } = {}) {
+  silence();
+  const mine = ++speechGen;
+  claimSpeech(author, mine);
+
+  let stop;
+  const done = new Promise((resolve) => {
+    let ended = false;
+    stop = () => {
+      if (ended) return;
+      ended = true;
+      media.pause();
+      // Only while still ours: a newer speaker has its own finish and its own mic state.
+      if (currentFinish === stop) {
+        currentFinish = null;
+        announce(false);
+      }
+      releaseSpeech(mine);
+      resolve();
+    };
+    currentFinish = stop;
+    media.onended = stop;
+    media.onerror = stop;
+    media.play().then(() => { if (!ended) announce(true); }, stop);
+  });
+  return { done, stop };
+}
+
 export function silence() {
   /* Anything still synthesising is now stale (see speechGen), and the air is
      free. Before the teardown below, so a speaker whose finish() runs during it

@@ -53,6 +53,7 @@ import delightRoutes from "./server/routes/delight.js";
 import recipeRoutes from "./server/routes/recipe.js";
 import listsRoutes from "./server/routes/lists.js";
 import housePlanRoutes from "./server/routes/housePlan.js";
+import dogVideosRoutes from "./server/routes/dogVideos.js";
 import robotRoutes from "./server/routes/robot.js";
 import { startRobotTrack } from "./server/services/robotTrack.js";
 import vaultRoutes from "./server/routes/vault.js";
@@ -194,6 +195,7 @@ app.use(recipeRoutes);
 // in the state it ships in.
 app.use(listsRoutes);
 app.use(housePlanRoutes);
+app.use(dogVideosRoutes);
 app.use(robotRoutes);
 
 // House knowledge base (docs/design/VAULT.md). Default-off: with VAULT_ENABLED

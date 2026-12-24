@@ -832,7 +832,8 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
         setPhase("idle");
         const shown = await showSubject(intent, snap, { author: "voice" });
         if (shown) {
-          deepen(DEPTH.SUBJECT, `voice-${intent.id}`);
+          // A subject that runs longer than the usual hold says so.
+          setDepth(DEPTH.SUBJECT, `voice-${intent.id}`, { holdMs: shown.holdMs });
 
           /* The screen has the answer; the voice points at it. Two sources,
              in this order: a subject that generated its own words (only the
@@ -889,7 +890,10 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
            only for a state it can vouch for. So this cannot resurrect the
            "nothing on today" claim a cold cache must never make: with no
            answer, the fall-through below is unchanged. */
-        const spoken = answer(intent, snap);
+        // Never handed on for a dog they have lost: the model would make something up about it.
+        const spoken = intent.id === "show.dog"
+          ? { speech: "I can't find that video.", refs: [] }
+          : answer(intent, snap);
         if (spoken?.speech) {
           setPhase("speaking");
           deepen(DEPTH.GLANCE, `voice-${intent.id}`);

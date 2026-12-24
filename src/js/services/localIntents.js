@@ -570,6 +570,32 @@ function matchDogShow(text) {
   return { id: "dogs.show", slots: named.length === 1 ? { dog: named[0] } : {} };
 }
 
+/* ── The dogs the family has lost (V3, features.v3DogVideos) ───────────────
+   "Show me Boof" plays one of their own videos (src/v3/subjects/dog-video.js). Whole
+   sentence only, so a name inside some other request never starts one. The spellings are
+   the ways a transcript could plausibly write each name; none has been heard live yet. */
+const LOST_DOGS = [
+  ["Boof", "boof|boofy|buff|bouf|poof"],
+  ["Sooty", "sooty|sootie|suty|suity|sudi"],
+  ["Brodie", "brodie|brody|brodey|bodie|bodhi"]
+];
+const LOST_DOG = LOST_DOGS.map(([, heard]) => heard).join("|");
+const DOG_VIDEO_RE = new RegExp(
+  "^(?:(?:please|can you|could you|can we|can i|could we|i want to|i'd like to|let me|let us|let's) )*" +
+  "(?:show(?: me| us)?|play(?: me| us)?|see|hear|watch|put on) " +
+  "(?:(?:a|the|some|another|video|videos|clip|clips|of|our|old) )*" +
+  `((?:${LOST_DOG})(?:(?: and)? (?:${LOST_DOG}))*)` +
+  "(?:'s)?(?: (?:video|videos|clip|clips|again|please|barking|bark))*$"
+);
+
+function matchDogVideo(text) {
+  if (!featureOn("v3DogVideos")) return null;
+  const heard = DOG_VIDEO_RE.exec(text)?.[1].split(" ");
+  if (!heard) return null;
+  const dogs = LOST_DOGS.filter(([, names]) => names.split("|").some((n) => heard.includes(n))).map(([dog]) => dog);
+  return { id: "show.dog", slots: { dogs } };
+}
+
 const PHOTO_VETO_RE =
   /\b(not (this|that) (one|photo|picture|image)|(hide|delete|remove) (this|that|it)( ?(one|photo|picture|image))?|never show (this|that|it)( one| photo| picture| image)?( again)?|get rid of (this|that|it)( one| photo| picture| image)?|don.t (show|like) (this|that)( one| photo| picture| image)?)\b/;
 
@@ -1154,6 +1180,8 @@ export function matchIntent(raw) {
   // Before the guard: "bring out the dogs" is a show, not a command for Assist.
   const dogs = matchDogShow(text);
   if (dogs) return dogs;
+  const dogVideo = matchDogVideo(text);
+  if (dogVideo) return dogVideo;
   if (MUTATION_RE.test(text)) return null;
 
   // "show me the driveway" and friends resolve first when a camera is named,
@@ -1233,6 +1261,7 @@ export const ACTING_INTENT_IDS = Object.freeze([
   "timer.query",
   "reminder.set",
   "dogs.show",
+  "show.dog",
   "cal.add",
   "cal.undo"
 ]);

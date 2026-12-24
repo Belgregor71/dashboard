@@ -2308,6 +2308,14 @@ window.CONFIG = {
     // FLIPPED ON 2026-11-14 on the owner's word ("flip all outstanding"); the asked view was
     // seen live 11-11, a real clean not yet.
     v3RobotPlan: true,
+
+    // ── "Show me Boof" (src/v3/subjects/dog-video.js) ──────────────────────
+    // On: asked by name, the wall plays one of the family's own videos of that dog, whole
+    // and with its sound, then rests. Asked for only: never scheduled, never at random.
+    // The clips are private (data/dog-videos/, gitignored, copied to the box by hand);
+    // without them the house says it cannot find that video.
+    // Rollback: -> false, then a HARD reload of the kiosk.
+    v3DogVideos: false,
   },
 
   /* --------------------------------------------------------------
