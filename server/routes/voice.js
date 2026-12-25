@@ -340,7 +340,7 @@ async function streamRound(client, { system, turns, tools, onChunk }) {
  * returns a string-or-null to several callers and tests, and widening it to an
  * object would touch every one of them to carry a flag that is usually absent.
  */
-async function converseWithClaude(messages, system, tools = [], onChunk = null, onToolError = null) {
+async function converseWithClaude(messages, system, tools = [], onChunk = null, onToolError = null, isOpen = () => true) {
   const client = getAnthropic();
   if (!client) return null;
 
@@ -374,6 +374,9 @@ async function converseWithClaude(messages, system, tools = [], onChunk = null, 
     // The full content, not just the text: dropping the tool_use blocks breaks
     // the pairing the next request validates against.
     turns.push({ role: "assistant", content: msg.content });
+
+    // The page hung up: a newer request replaced this one. Nothing it asked for happens.
+    if (!isOpen()) return null;
 
     const calls = msg.content.filter(b => b.type === "tool_use");
     const results = await Promise.all(calls.map(runToolCall));
@@ -462,6 +465,12 @@ router.post("/api/voice/converse", loopbackOnly("The converse endpoint"), async 
 
      If Claude fails here the client is told, and it retries the ordinary JSON
      route if nothing has been spoken yet. */
+  // The socket can close mid-reply — someone walks off, the page reloads, or a
+  // newer request replaces this one.
+  let open = true;
+  res.on("close", () => { open = false; });
+  const isOpen = () => open;
+
   if (req.body?.stream === true) {
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -469,10 +478,6 @@ router.post("/api/voice/converse", loopbackOnly("The converse endpoint"), async 
     res.flushHeaders?.();
 
     const spoken = [];
-    // The socket can close mid-reply — someone walks off, the page reloads.
-    // Writing to a dead response throws; stop generating instead.
-    let open = true;
-    res.on("close", () => { open = false; });
 
     /* The cast's lines are split on their speaker tags BEFORE anything else, and
        each is checked as it arrives: once a sentence is in the air, it has been
@@ -496,7 +501,7 @@ router.post("/api/voice/converse", loopbackOnly("The converse endpoint"), async 
     };
 
     try {
-      const reply = await converseWithClaude(messages, system, tools, say, noteToolError);
+      const reply = await converseWithClaude(messages, system, tools, say, noteToolError, isOpen);
       if (!open) return res.end();
 
       // `reply` is the model's full text; `spoken` is what actually went out.
@@ -522,7 +527,8 @@ router.post("/api/voice/converse", loopbackOnly("The converse endpoint"), async 
   }
 
   try {
-    const raw = await converseWithClaude(messages, system, tools, null, noteToolError);
+    const raw = await converseWithClaude(messages, system, tools, null, noteToolError, isOpen);
+    if (!open) return;
     const checked = cast && raw ? keepReply(raw, known, { toolRan: tools.length > 0 }) : raw;
     const reply = cast && checked ? stripTags(checked) : checked;
     if (reply) {

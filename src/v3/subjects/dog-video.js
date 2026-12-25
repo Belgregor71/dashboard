@@ -39,9 +39,10 @@ export function clipsAreOff(now = Date.now()) {
   return isQuiet(new Date(now), DOG_QUIET) || isQuiet(new Date(now + LONGEST_MS), DOG_QUIET);
 }
 
-export async function showDogVideo(dogs) {
+export async function showDogVideo(dogs, isCurrent = () => true) {
   if (!dogs?.length || clipsAreOff()) return null;
   const clips = await getJson("/api/dog-videos");
+  if (!isCurrent()) return null;   // replaced meanwhile: playing it would cut off the newer answer
   const clip = Array.isArray(clips) ? pickClip(clips, dogs) : null;
   if (!clip) return null;
 

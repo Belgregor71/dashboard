@@ -1395,3 +1395,171 @@ test("the veil cannot outlive the transcript", async ({ page }) => {
 
   expect(pageErrors).toEqual([]);
 });
+
+/* ── Latest wins (features.v3LatestWins) ────────────────────────────────────
+   2026-12-25: "Show me Brodie" was heard perfectly and did nothing, because the wall was
+   still on the request before it. Each test holds one leg of an old turn open, makes a new
+   request, then lets the old leg go and checks that nothing of the old turn surfaces. */
+async function bootReplace(page, { on = true, hold }) {
+  const log = { held: [], spoken: [], speaking: [], requests: [], cut: [] };
+  await page.route("**/js/config.js", async (route) => {
+    const res = await route.fetch({ maxRetries: 3 });
+    await route.fulfill({
+      response: res,
+      body: `${await res.text()}\nObject.assign(window.CONFIG.features, { v3LatestWins: ${on}, voiceStreaming: true, voiceHalfDuplex: true, v3Arbiter: true, v3CastVoice: false, voiceListWrites: true, v3DogVideos: true });\n`
+    });
+  });
+  page.on("requestfailed", (request) => log.cut.push(new URL(request.url()).pathname));
+  const json = (body) => ({ json: body });
+  const replies = {
+    "/api/voice/speaking": (r) => { log.speaking.push(r.postDataJSON().speaking); return json({}); },
+    "/api/voice/assist": (r) => json(r.postDataJSON().text.includes("lamp")
+      ? { handled: true, speech: "The lamp is on.", conversationId: null }
+      : { handled: false, speech: null, conversationId: null }),
+    "/api/voice/converse": () => ({
+      contentType: "text/event-stream",
+      body: 'event: chunk\ndata: {"text":"old answer"}\n\nevent: done\ndata: {"reply":"old answer"}\n\n'
+    }),
+    "/api/tts/speak": (r) => {
+      log.spoken.push(r.postDataJSON().text);
+      return { contentType: "audio/wav", body: silentWav(r.postDataJSON().text === "old answer" ? 0.2 : 2) };
+    },
+    "/api/lists/shopping/items": () => json({ state: "confirmed", item: "milk", label: "shopping list", count: 1, items: ["milk"] }),
+    "/api/lists/undo": () => json({ state: "confirmed", item: "milk", label: "shopping list", count: 0, items: [] }),
+    "/api/dog-videos": () => json([{ id: "aa", dogs: ["Boof"], date: "2016-12-25T05:00:00.000Z", seconds: 2, width: 90, height: 160, backdrop: "" }])
+  };
+  for (const [path, reply] of Object.entries(replies)) {
+    await page.route(`**${path}`, async (route) => {
+      log.requests.push(path);
+      const answer = reply(route.request());
+      if (hold(path, route.request())) await new Promise((resolve) => log.held.push(resolve));
+      await route.fulfill(answer).catch(() => {});   // the page may have hung up
+    });
+  }
+  log.errors = await boot(page);
+  log.ask = (text) => page.evaluate((t) => window.__v3Transcript(t), text);
+  return log;
+}
+const letGo = async (log, page) => {
+  log.held.splice(0).forEach((release) => release());
+  await page.waitForTimeout(400);
+};
+
+test("latest wins: a new request answers while the house voice is still thinking", async ({ page }) => {
+  const log = await bootReplace(page, { hold: (path) => path === "/api/voice/converse" });
+  const old = log.ask("zzz tell me something");
+  await expect.poll(() => log.held.length).toBe(1);
+
+  const next = log.ask("what time is it");
+  expect(await old).toEqual({ handled: false, reason: "replaced" });
+  await expect.poll(() => log.cut).toContain("/api/voice/converse");   // hung up, so the server can stop
+  expect(await page.evaluate(() => window.__v3Voice().busy), "the old turn let go of the new one's latch").toBe(true);
+  await letGo(log, page);
+  expect(await next).toEqual({ handled: true, lane: "local" });
+  expect(log.spoken).toHaveLength(1);
+  expect(log.spoken[0]).not.toBe("old answer");
+  expect(await page.evaluate(() => window.__v3Voice().busy)).toBe(false);
+  expect(log.errors).toEqual([]);
+});
+
+test("latest wins: an old answer still being voiced is never heard, and never opens the microphone", async ({ page }) => {
+  const log = await bootReplace(page, {
+    hold: (path, request) => path === "/api/tts/speak" && request.postDataJSON().text === "old answer"
+  });
+  const old = log.ask("zzz tell me something");
+  await expect.poll(() => log.held.length).toBe(1);
+  const next = log.ask("what time is it");
+  await expect.poll(() => log.speaking).toEqual([true]);
+  await letGo(log, page);
+  expect(log.speaking, "the old answer told the microphone the house had stopped talking").toEqual([true]);
+  expect(await page.evaluate(() => document.documentElement.dataset.phase ?? document.body.dataset.phase)).toBe("speaking");
+  expect(await old).toEqual({ handled: false, reason: "replaced" });
+  expect(await next).toEqual({ handled: true, lane: "local" });
+  await expect(page.locator("#glance-said")).not.toHaveText("old answer");
+  expect(log.errors).toEqual([]);
+});
+
+test("latest wins: a change already on its way is finished first, and not announced", async ({ page }) => {
+  const log = await bootReplace(page, { hold: (path) => path === "/api/lists/shopping/items" });
+  const old = log.ask("add milk to the shopping list");
+  await expect.poll(() => log.held.length).toBe(1);
+  const next = log.ask("undo that");
+  await page.waitForTimeout(300);
+  expect(log.requests, "the undo overtook the change it undoes").not.toContain("/api/lists/undo");
+  await letGo(log, page);
+  expect(await old).toEqual({ handled: false, reason: "replaced" });
+  expect(await next).toEqual({ handled: true, lane: "local" });
+  expect(log.requests).toContain("/api/lists/undo");
+  expect(log.spoken).toEqual(["Back it goes — 0 things on the shopping list."]);
+  expect(log.errors).toEqual([]);
+});
+
+test("latest wins: a picture still being fetched for the old request never appears", async ({ page }) => {
+  const log = await bootReplace(page, { hold: (path) => path === "/api/dog-videos" });
+  await page.clock.setFixedTime(new Date(2026, 5, 16, 12, 0));
+  const old = log.ask("show me boof");
+  await expect.poll(() => log.held.length).toBe(1);
+  const next = log.ask("show me the driveway");
+  expect(await next).toMatchObject({ handled: true });
+  await letGo(log, page);
+  expect(await old).toEqual({ handled: false, reason: "replaced" });
+  expect(await page.evaluate(() => window.__v3().subject)).toBe("show.camera");
+  expect(log.spoken).not.toContain("I can't find that video.");
+  expect(log.errors).toEqual([]);
+});
+
+test("latest wins: a clip still being fetched does not cut off the newer answer", async ({ page }) => {
+  const log = await bootReplace(page, { hold: (path) => path === "/api/dog-videos" });
+  await page.clock.setFixedTime(new Date(2026, 5, 16, 12, 0));
+  const old = log.ask("show me boof");
+  await expect.poll(() => log.held.length).toBe(1);
+  const next = log.ask("what time is it");
+  await expect.poll(() => log.speaking).toEqual([true]);
+  await letGo(log, page);
+  expect(log.speaking, "the old clip took the air").toEqual([true]);
+  expect(await old).toEqual({ handled: false, reason: "replaced" });
+  expect(await next).toEqual({ handled: true, lane: "local" });
+  expect(await page.evaluate(() => window.__v3().subject)).toBeNull();
+  await expect(page.locator("#subject-mount video")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__v3().depth.depth)).toBeLessThan(3);
+  expect(log.errors).toEqual([]);
+});
+
+test("latest wins: a change the house never answers holds the next request up, not off", async ({ page }) => {
+  const log = await bootReplace(page, { hold: (path) => path === "/api/voice/assist" });
+  const old = log.ask("zzz turn on the lamp");
+  await expect.poll(() => log.held.length).toBe(1);
+  expect(await log.ask("what time is it")).toEqual({ handled: true, lane: "local" });
+  await letGo(log, page);
+  expect(await old).toEqual({ handled: false, reason: "replaced" });
+  expect(log.requests).not.toContain("/api/voice/converse");
+  expect(log.errors).toEqual([]);
+});
+
+test("latest wins: the old line leaves the glass, and the light stays with the new request", async ({ page }) => {
+  const log = await bootReplace(page, { hold: (path) => path === "/api/tts/speak" || path === "/api/voice/converse" });
+  const glance = page.locator("#glance-said");
+  const old = log.ask("zzz turn on the lamp");
+  await expect.poll(() => log.spoken).toEqual(["The lamp is on."]);
+  await expect(glance).toHaveText("The lamp is on.");
+  const next = log.ask("zzz tell me something");
+  await expect.poll(() => log.held.length).toBe(2);
+  await expect(glance).not.toHaveText("The lamp is on.");
+  log.held.shift()();   // the old line's audio arrives, too late
+  expect(await old).toEqual({ handled: false, reason: "replaced" });
+  expect(await page.evaluate(() => document.documentElement.dataset.phase)).toBe("speaking");
+  await letGo(log, page);
+  await letGo(log, page);
+  expect(await next).toEqual({ handled: true, lane: "converse" });
+  expect(log.errors).toEqual([]);
+});
+
+test("latest wins off: the second request is refused, as it always was", async ({ page }) => {
+  const log = await bootReplace(page, { on: false, hold: (path) => path === "/api/voice/converse" });
+  const old = log.ask("zzz tell me something");
+  await expect.poll(() => log.held.length).toBe(1);
+  expect(await log.ask("what time is it")).toEqual({ handled: false, reason: "busy" });
+  await letGo(log, page);
+  expect(await old).toEqual({ handled: true, lane: "converse" });
+  expect(log.spoken).toEqual(["old answer"]);
+});

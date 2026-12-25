@@ -389,8 +389,11 @@ export function createSpeech({ rate = 0.92, volume = 1.0, onAudio = null, author
         await playChunk(pending.shift());
       }
     } finally {
-      if (activeQueue === self) activeQueue = null;
-      announce(false);
+      // Only while still ours: whoever silenced this queue has already told the mic.
+      if (activeQueue === self) {
+        activeQueue = null;
+        announce(false);
+      }
       releaseSpeech(mine);
       resolveDone();
     }

@@ -2318,6 +2318,12 @@ window.CONFIG = {
     // frames at full speed. Suite 2879/0 with it off.
     // Rollback: -> false, then a HARD reload of the kiosk.
     v3DogVideos: true,
+
+    // ── Latest wins (src/v3/core/voice.js submit) ──────────────────────────
+    // On: a request made while an older one is still being answered replaces it. Off: it is
+    // dropped in silence, which is how "Show me Brodie" did nothing on 2026-12-25 while
+    // the wall spent 78 s on the request before it.
+    v3LatestWins: false,
   },
 
   /* --------------------------------------------------------------

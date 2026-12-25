@@ -204,7 +204,7 @@ const REGISTRY = {
   "show.day": (_intent, snapshot) => showDay(snapshot),
   "show.tonight": (_intent, snapshot) => showDay(snapshot),
   "show.lapse": () => showLapse(),   // gated at the matcher, as the note below explains
-  "show.dog": (intent) => showDogVideo(intent.slots?.dogs),
+  "show.dog": (intent, _snapshot, { isCurrent }) => showDogVideo(intent.slots?.dogs, isCurrent),
   "show.robot": () => showRobot(),   // opened by "where's the vacuum" in core/voice.js, which reads the flag
   /* ⚠ DELIBERATELY NOT FLAG-GATED, though both are flag-gated features. The gate
      lives in localIntents' matcher, which is the single place that decides
@@ -261,7 +261,7 @@ export async function showSubject(intent, snapshot, { author = null } = {}) {
 
   let built = null;
   try {
-    built = await build(intent, snapshot, { author });
+    built = await build(intent, snapshot, { author, isCurrent: () => mine === showGen });
   } catch {
     // A subject that throws is a subject that cannot be shown. It must not be
     // able to take the depth machinery — or the voice turn — down with it.

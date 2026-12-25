@@ -30,7 +30,7 @@ import { speak, silence, createSpeech, setSpeakingObserver } from "../../js/core
 import { castOn, liveVoice } from "./cast.js";
 import { setPhase, setFailure, trackSpeech } from "./presence-light.js";
 import { deepen, sustain, setDepth, getDepth, DEPTH } from "./depth.js";
-import { showSubject } from "../subjects/index.js";
+import { activeSubject, clearSubject, showSubject } from "../subjects/index.js";
 import { clipsAreOff } from "../subjects/dog-video.js";
 import { renderVocabularyCard } from "./vocabulary-card.js";
 import { setSaidText } from "./spread.js";
@@ -83,6 +83,17 @@ const MAX_TURNS = 6;
 
 let enabled = false;
 let busy = false;
+/* ── Latest wins (features.v3LatestWins) ────────────────────────────────────
+   A request made while an older one is still being answered replaces it. The older
+   turn sees the number has moved on at its next await and stops there.
+
+   A change already sent to the house still happens. It just goes unannounced, and
+   the new turn waits for it, so "undo that" cannot overtake the write it undoes. */
+let turnGen = 0;
+let turnAbort = null;     // drops the house-voice request, and with it any action not yet taken
+let acting = null;        // settles when the change in flight has been answered
+let saidLine = null;      // the line the turn in flight put on the glass
+const ACT_WAIT_MS = 3_000;
 let stream = null;
 let lingerTimer = null;
 let replyTimer = null;
@@ -177,13 +188,16 @@ function hideHeard() {
    `renderGlance()` in attention.js is the other writer of this node and it goes
    through setSaidText; these two must not disagree about the same element. */
 function say(text, refs, opts = {}) {
+  const turn = turnGen;
+  const settle = () => { if (turn === turnGen) setPhase("idle"); };
+  saidLine = text;
   setSaidText(el.glanceSaid, text);
   lightRefs(refs);
   record("spoke", "voice", "said");
   // The sweep is driven by real playback position, so it arrives at the last
   // word rather than at a guess about it.
   return speak(text, { author: "voice", ...opts, onAudio: (audio) => trackSpeech(audio) })
-    .then(() => setPhase("idle"), () => setPhase("idle"));
+    .then(settle, settle);
 }
 
 function clearLinger() {
@@ -290,13 +304,14 @@ function endTurn(said, replied) {
    halfway has already spoken part of an answer, so the caller must not simply
    retry it; see the guard at the call site.
 ─────────────────────────────────────────────────────────────────────────── */
-async function converseStreamed(body, speech) {
+async function converseStreamed(body, speech, signal) {
   let res;
   try {
     res = await fetch("/api/voice/converse", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, stream: true })
+      body: JSON.stringify({ ...body, stream: true }),
+      signal
     });
   } catch {
     return { reply: null, spoke: false };
@@ -349,12 +364,13 @@ async function converseStreamed(body, speech) {
   return { reply, spoke, toolFailed };
 }
 
-async function postJson(url, body) {
+async function postJson(url, body, signal) {
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     });
     return await res.json();      // 502 bodies carry the same shape
   } catch {
@@ -392,6 +408,7 @@ async function handlePhotoVeto(id) {
 
   const { hidden, pair } = await vetoCurrent();
   if (!hidden.length) return null;
+  calendarUndoArmed = false;   // here too: a replaced turn never gets back to submit()
   return pair
     ? "Righto — both of those, gone for good."
     : "Righto — you won't see that one again.";
@@ -458,7 +475,10 @@ async function handleListWrite(intent, snap) {
 
   const { list = "shopping", item = "", named = false } = intent.slots ?? {};
   const [url, method] = LIST_REQUEST[intent.id](list);
+  const turn = turnGen;
   const res = await sendJson(url, method, intent.id === "list.undo" ? undefined : { item });
+  if (res?.state === "confirmed") calendarUndoArmed = false;
+  if (turn !== turnGen) return null;   // written, but the glass belongs to a newer request
 
   // No response at all, or the lane is not armed on this box (403). Both mean
   // the house cannot act, and neither is a reason to invent a sentence.
@@ -674,7 +694,8 @@ function handleDogShow(intent) {
 export async function submit(text, { source = "unknown", speaker = null } = {}) {
   const clean = String(text ?? "").trim();
   if (!enabled || !clean) return { handled: false };
-  if (busy) return { handled: false, reason: "busy" };
+  const replacing = busy;
+  if (replacing && !flag("v3LatestWins")) return { handled: false, reason: "busy" };
 
   /* Speaker ID. Read only with the flag on, and only as a string the server
      already vetted against the household (routes/voice.js knownSpeaker). Off,
@@ -682,6 +703,21 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
   const who = flag("v3SpeakerId") && typeof speaker === "string" && speaker ? speaker : null;
 
   busy = true;
+  const turn = ++turnGen;
+  turnAbort?.abort();
+  const { signal } = turnAbort = new AbortController();
+  /** Every await below goes through this, so a replaced turn does nothing more. */
+  const live = async (promise) => {
+    const value = await promise;
+    if (turn !== turnGen) throw new Error("replaced");
+    return value;
+  };
+  /** The same, for one that changes something. */
+  const act = (promise) => {
+    const settled = promise.then(() => {}, () => {}).then(() => { if (acting === settled) acting = null; });
+    acting = settled;
+    return live(promise);
+  };
   clearLinger();
   /* The previous turn's reply clear, too. clearReply() would refuse to blank a
      line it did not write, so this is belt-and-braces rather than the guard —
@@ -696,8 +732,21 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
   silence();                       // barge-in: a new turn cancels the old reply
   showHeard(clean);
   sustain("voice");
+  if (replacing) {
+    setPhase("thinking");
+    if (saidLine) clearReply(saidLine);
+    // Nothing mounted may mean something still being built: this cancels it.
+    if (!activeSubject()) {
+      clearSubject();
+      if (getDepth() === DEPTH.SUBJECT) setDepth(DEPTH.GLANCE, "voice-replaced");
+    }
+  }
+  saidLine = null;
 
   try {
+    if (acting) {
+      await live(Promise.race([acting, new Promise((resolve) => setTimeout(resolve, ACT_WAIT_MS))]));
+    }
     // ── Lane 1: local ───────────────────────────────────────────────────────
     const intent = matchIntent(clean);
     if (intent) {
@@ -731,7 +780,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
         if (spoken !== null) {
           if (spoken) {
             setPhase("speaking");
-            await say(spoken);
+            await live(say(spoken));
             rememberReply(spoken);
           } else {
             setPhase("idle");
@@ -742,25 +791,25 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
         }
       } else if (intent.id === "cal.add" || intent.id === "cal.undo") {
         const spoken = intent.id === "cal.add"
-          ? await handleCalendarAdd(intent)
-          : await handleCalendarUndo(true);
+          ? await act(handleCalendarAdd(intent))
+          : await act(handleCalendarUndo(true));
         if (spoken) {
           setPhase("speaking");
           // Visible while it is said: the line names a day and a time, and
           // hearing a time without seeing it written is what this surface is for.
           deepen(DEPTH.GLANCE, `voice-${intent.id}`);
-          await say(spoken);
+          await live(say(spoken));
           rememberReply(spoken);
           consecutiveFailures = 0;
           endTurn(clean, spoken);
           return { handled: true, lane: "local" };
         }
       } else if (intent.id.startsWith("list.")) {
-        const spoken = await handleListWrite(intent, snap);
+        const spoken = await act(handleListWrite(intent, snap));
         if (spoken) {
           calendarUndoArmed = false;
           setPhase("speaking");
-          await say(spoken);
+          await live(say(spoken));
           rememberReply(spoken);
           consecutiveFailures = 0;
           endTurn(clean, spoken);
@@ -777,16 +826,16 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
         // A saved calendar event is the newest change only while nothing has
         // been written since; calendarUndoArmed says which.
         if (intent.id === "photo.restore" && intent.slots?.scope !== "photo" && calendarUndoArmed) {
-          spoken = await handleCalendarUndo(false);
+          spoken = await act(handleCalendarUndo(false));
         }
         if (!spoken && intent.id === "photo.restore" && intent.slots?.scope !== "photo") {
-          spoken = await handleListWrite({ id: "list.undo", slots: { list: "shopping" } }, snap);
+          spoken = await act(handleListWrite({ id: "list.undo", slots: { list: "shopping" } }, snap));
         }
-        if (!spoken) spoken = await handlePhotoVeto(intent.id);
+        if (!spoken) spoken = await act(handlePhotoVeto(intent.id));
         if (spoken && intent.id === "photo.veto") calendarUndoArmed = false;
         if (spoken) {
           setPhase("speaking");
-          await say(spoken);
+          await live(say(spoken));
           rememberReply(spoken);
           consecutiveFailures = 0;
           endTurn(clean, spoken);
@@ -795,20 +844,20 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
       } else if (intent.id === "dogs.show") {
         const spoken = handleDogShow(intent);
         setPhase("speaking");
-        await say(spoken);
+        await live(say(spoken));
         rememberReply(spoken);
         consecutiveFailures = 0;
         endTurn(clean, spoken);
         return { handled: true, lane: "local" };
       } else if (intent.id === "action.goodnight") {
-        const spoken = await handleGoodnight();
+        const spoken = await act(handleGoodnight());
         if (spoken) {
           setPhase("speaking");
           // Visible while it is said. The line names tomorrow, and hearing a
           // time without seeing it written is the one thing this surface is
           // for.
           deepen(DEPTH.GLANCE, "voice-action.goodnight");
-          await say(spoken, [], { rate: GOODNIGHT_RATE });
+          await live(say(spoken, [], { rate: GOODNIGHT_RATE }));
           rememberReply(spoken);
           consecutiveFailures = 0;
           endTurn(clean, spoken);
@@ -831,7 +880,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
         }
       } else if (intent.id.startsWith("show.")) {
         setPhase("idle");
-        const shown = await showSubject(intent, snap, { author: "voice" });
+        const shown = await live(showSubject(intent, snap, { author: "voice" }));
         if (shown) {
           // A subject that runs longer than the usual hold says so.
           setDepth(DEPTH.SUBJECT, `voice-${intent.id}`, { holdMs: shown.holdMs });
@@ -851,7 +900,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
 
           if (reply?.speech) {
             setPhase("speaking");
-            await say(reply.speech, reply.refs);
+            await live(say(reply.speech, reply.refs));
             rememberReply(reply.speech);
           }
 
@@ -898,7 +947,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
         if (spoken?.speech) {
           setPhase("speaking");
           deepen(DEPTH.GLANCE, `voice-${intent.id}`);
-          await say(spoken.speech, spoken.refs);
+          await live(say(spoken.speech, spoken.refs));
           rememberReply(spoken.speech);
           consecutiveFailures = 0;
           endTurn(clean, spoken.speech);
@@ -919,10 +968,10 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
           /* "Where's the vacuum" also puts it on the house plan (features.v3RobotPlan).
              A decline has already emptied the stage, so step down as the show.* path does. */
           if (intent.id === "house.vacuum" && window.CONFIG?.features?.v3RobotPlan) {
-            if (await showSubject({ id: "show.robot" }, snap, { author: "voice" })) deepen(DEPTH.SUBJECT, "voice-show.robot");
+            if (await live(showSubject({ id: "show.robot" }, snap, { author: "voice" }))) deepen(DEPTH.SUBJECT, "voice-show.robot");
             else if (getDepth() > DEPTH.GLANCE) setDepth(DEPTH.GLANCE, "voice-house.vacuum");
           }
-          await say(reply.speech, reply.refs);
+          await live(say(reply.speech, reply.refs));
           rememberReply(reply.speech);
           consecutiveFailures = 0;
           endTurn(clean, reply.speech);
@@ -940,7 +989,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
        answer it. The predicate fails toward the round trip whenever it cannot
        tell, so this only ever removes a hop that was certain to decline. */
     const assist = couldBeAssist(clean)
-      ? await postJson("/api/voice/assist", { text: clean, conversationId: assistConversationId })
+      ? await act(postJson("/api/voice/assist", { text: clean, conversationId: assistConversationId }))
       : null;
     // Kept even when the lane declines, because HA mints the id on the FIRST
     // exchange of a clarification ("turn on the lamp" → "which one?") and that
@@ -957,7 +1006,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
       deepen(DEPTH.GLANCE, "voice-assist");
       if (assist.speech) {
         setPhase("speaking");
-        await say(assist.speech, []);
+        await live(say(assist.speech, []));
         rememberReply(assist.speech);
       } else {
         setPhase("idle");
@@ -996,9 +1045,9 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
       setPhase("speaking");
       deepen(DEPTH.GLANCE, "voice-converse");
       const speech = createSpeech({ author: "voice", onAudio: (audio) => trackSpeech(audio), ...liveVoice() });
-      const { reply, spoke, toolFailed } = await converseStreamed(body, speech);
+      const { reply, spoke, toolFailed } = await live(converseStreamed(body, speech, signal));
       speech.close();
-      await speech.done;             // let the queue finish what it is saying
+      await live(speech.done);             // let the queue finish what it is saying
       setPhase("idle");
 
       if (reply) {
@@ -1022,13 +1071,13 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
       // Nothing was spoken, so the JSON route is free to try the whole turn again.
     }
 
-    const converse = await postJson("/api/voice/converse", body);
+    const converse = await live(postJson("/api/voice/converse", body, signal));
     if (converse?.reply) {
       setPhase("speaking");
       deepen(DEPTH.GLANCE, "voice-converse");
       // refs may arrive from the model; they are matched against cells that
       // actually exist and dropped otherwise, so a hallucinated one is inert.
-      await say(converse.reply, converse.refs);
+      await live(say(converse.reply, converse.refs));
       rememberReply(converse.reply);
       consecutiveFailures = 0;
       reportCannot(converse.toolFailed);
@@ -1053,12 +1102,15 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
       // is where someone stops talking to the wall for good.
       if (renderVocabularyCard(snap)) deepen(DEPTH.SPREAD, "voice-repair-escalation");
       const vocab = answer({ id: "meta.vocabulary", slots: {} }, snap);
-      if (vocab) await say(vocab.speech, []);
+      if (vocab) await live(say(vocab.speech, []));
     }
     endTurn(clean);
     return { handled: false };
+  } catch (err) {
+    if (turn !== turnGen) return { handled: false, reason: "replaced" };
+    throw err;
   } finally {
-    busy = false;
+    if (turn === turnGen) busy = false;
   }
 }
 
