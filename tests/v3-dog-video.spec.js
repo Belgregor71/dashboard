@@ -31,7 +31,14 @@ test("asking for a dog by name, however the name was heard", () => {
   expect(dogs("Can we see Brody again?")).toEqual(["Brodie"]);
   expect(dogs("let me hear sooty")).toEqual(["Sooty"]);
   expect(dogs("show me Boof, Sooty and Brodie")).toEqual(["Boof", "Sooty", "Brodie"]);
-  for (const other of ["show me the dogs", "show me benji", "show me the driveway", "where is boof",
+  // Word for word what the recogniser wrote on 2026-12-25.
+  for (const [text, dog] of [["Shut me both.", "Boof"], ["Show me boo.", "Boof"], ["Show me boo-boo.", "Boof"],
+    ["Show me, sweetie.", "Sooty"], ["Show me sorting", "Sooty"], ["Shiny sooty", "Sooty"], ["Show me sorry.", "Sooty"],
+    ["Show me brother", "Brodie"], ["Show me Brodie.", "Brodie"]]) {
+    expect(dogs(text), text).toEqual([dog]);
+  }
+  for (const other of ["show me something", "show me the study", "play both", "let me see both", "can i hear both",
+    "show me both cameras", "sorry", "shiny", "shut both blinds", "show me the dogs", "show me benji", "show me the driveway", "where is boof",
     "play brodie smith", "put boof on the shopping list"]) {
     expect(dogs(other), other).toBeNull();
   }

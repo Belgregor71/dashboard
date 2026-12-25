@@ -572,12 +572,14 @@ function matchDogShow(text) {
 
 /* ── The dogs the family has lost (V3, features.v3DogVideos) ───────────────
    "Show me Boof" plays one of their own videos (src/v3/subjects/dog-video.js). Whole
-   sentence only, so a name inside some other request never starts one. The spellings are
-   the ways a transcript could plausibly write each name; none has been heard live yet. */
+   sentence only, so a name inside some other request never starts one. The second
+   column is spellings of the name. The third is ordinary words the recogniser wrote for
+   it (the wall's log and a synthetic run, 2026-12-25), so those count only straight after
+   "show me". "Show me something" was one too, and is left out: people say it. */
 const LOST_DOGS = [
-  ["Boof", "boof|boofy|buff|bouf|poof"],
-  ["Sooty", "sooty|sootie|suty|suity|sudi"],
-  ["Brodie", "brodie|brody|brodey|bodie|bodhi"]
+  ["Boof", "boof|boofy|buff|bouf|poof", "both|booth|boo|boo-boo|booze"],
+  ["Sooty", "sooty|sootie|suty|suity|sudi|suti", "sweetie|sorting|sorry|study"],
+  ["Brodie", "brodie|brody|brodey|bodie|bodhi", "brother"]
 ];
 const LOST_DOG = LOST_DOGS.map(([, heard]) => heard).join("|");
 const DOG_VIDEO_RE = new RegExp(
@@ -587,12 +589,17 @@ const DOG_VIDEO_RE = new RegExp(
   `((?:${LOST_DOG})(?:(?: and)? (?:${LOST_DOG}))*)` +
   "(?:'s)?(?: (?:video|videos|clip|clips|again|please|barking|bark))*$"
 );
+// "Show me" itself has been heard as "shut me" and "shiny".
+const DOG_MISHEARD = LOST_DOGS.map(([, heard, words]) => `${heard}|${words}`).join("|");
+const DOG_MISHEARD_RE = new RegExp(
+  `^(?:show me|shut me|shiny) ((?:${DOG_MISHEARD})(?:(?: and)? (?:${DOG_MISHEARD}))*)(?: please)?$`
+);
 
 function matchDogVideo(text) {
   if (!featureOn("v3DogVideos")) return null;
-  const heard = DOG_VIDEO_RE.exec(text)?.[1].split(" ");
+  const heard = (DOG_VIDEO_RE.exec(text) ?? DOG_MISHEARD_RE.exec(text))?.[1].split(" ");
   if (!heard) return null;
-  const dogs = LOST_DOGS.filter(([, names]) => names.split("|").some((n) => heard.includes(n))).map(([dog]) => dog);
+  const dogs = LOST_DOGS.filter(([, names, words]) => `${names}|${words}`.split("|").some((n) => heard.includes(n))).map(([dog]) => dog);
   return { id: "show.dog", slots: { dogs } };
 }
 
