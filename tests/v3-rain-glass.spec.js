@@ -392,7 +392,13 @@ test("v3RainRun ON: a drop runs DOWN the glass, leaves a tail, and is gone off t
 test("v3RainRun ON: with every drop clinging the loop sleeps, and wakes itself for the run", async ({ page }) => {
   await boot(page, { on: true, dropsOnly: true, bold: true, run: true });
   // Small drops landing at once and clinging 3 s; bursts are 6.9 s apart in light rain.
-  await page.evaluate(() => { let i = 0; Math.random = () => [0.5, 0.5, 0.3, 0.5, 0, 0][i++ % 6]; });
+  // Only for the stage: anything else on the page drawing one number shifted the sequence, and
+  // the drops then clung for 8 s (seen in a full run, 2026-12-25).
+  await page.evaluate(() => {
+    const real = Math.random;
+    let i = 0;
+    Math.random = () => (new Error().stack.includes("journey-stage") ? [0.5, 0.5, 0.3, 0.5, 0, 0][i++ % 6] : real());
+  });
   await startRain(page, "light");
   await expect.poll(async () => { const s = await rainState(page); return s.drops > 0 && !s.running; }, { timeout: 5_000, intervals: [50] }).toBe(true);
   const f0 = (await rainState(page)).frames;
