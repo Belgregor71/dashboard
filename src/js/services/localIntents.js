@@ -595,8 +595,12 @@ const DOG_MISHEARD_RE = new RegExp(
   `^(?:show me|shut me|shiny) ((?:${DOG_MISHEARD})(?:(?: and)? (?:${DOG_MISHEARD}))*)(?: please)?$`
 );
 
+// "Show me Sooty" on the wall's own microphone, 2026-12-25: no word of it survived.
+const SOOTY_HEARD_AS = "shows so the";
+
 function matchDogVideo(text) {
   if (!featureOn("v3DogVideos")) return null;
+  if (text === SOOTY_HEARD_AS) return { id: "show.dog", slots: { dogs: ["Sooty"] } };
   const heard = (DOG_VIDEO_RE.exec(text) ?? DOG_MISHEARD_RE.exec(text))?.[1].split(" ");
   if (!heard) return null;
   const dogs = LOST_DOGS.filter(([, names, words]) => `${names}|${words}`.split("|").some((n) => heard.includes(n))).map(([dog]) => dog);
