@@ -2323,7 +2323,10 @@ window.CONFIG = {
     // On: a request made while an older one is still being answered replaces it. Off: it is
     // dropped in silence, which is how "Show me Brodie" did nothing on 2026-12-25 while
     // the wall spent 78 s on the request before it.
-    v3LatestWins: false,
+    // FLIPPED ON 2026-12-25 on the owner's word, after a live trial on the G11: a question
+    // asked 1.5 s into a slow one was answered in its place. Suite 2891/0 with it off.
+    // Rollback: -> false, then a HARD reload of the kiosk.
+    v3LatestWins: true,
   },
 
   /* --------------------------------------------------------------
