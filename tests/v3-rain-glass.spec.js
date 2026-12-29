@@ -393,11 +393,13 @@ test("v3RainRun ON: with every drop clinging the loop sleeps, and wakes itself f
   await boot(page, { on: true, dropsOnly: true, bold: true, run: true });
   // Small drops landing at once and clinging 3 s; bursts are 6.9 s apart in light rain.
   // Only for the stage: anything else on the page drawing one number shifted the sequence, and
-  // the drops then clung for 8 s (seen in a full run, 2026-12-25).
+  // the drops then clung for 8 s (seen in a full run, 2026-12-25). The CALLER must be the
+  // stage: three.js draws its uuids under it, which put the first run at 4.06 s, and a quick
+  // machine stopped looking just before that (2026-12-29).
   await page.evaluate(() => {
     const real = Math.random;
     let i = 0;
-    Math.random = () => (new Error().stack.includes("journey-stage") ? [0.5, 0.5, 0.3, 0.5, 0, 0][i++ % 6] : real());
+    Math.random = () => (new Error().stack.split("\n")[2].includes("journey-stage") ? [0.5, 0.5, 0.3, 0.5, 0, 0][i++ % 6] : real());
   });
   await startRain(page, "light");
   await expect.poll(async () => { const s = await rainState(page); return s.drops > 0 && !s.running; }, { timeout: 5_000, intervals: [50] }).toBe(true);
