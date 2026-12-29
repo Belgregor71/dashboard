@@ -415,9 +415,9 @@ async function isGo2rtcReceiving(serial) {
     if (!response.ok) return false;
     const info = await response.json();
     const producers = Array.isArray(info?.producers) ? info.producers : [];
-    // An idle stream keeps a producer entry with just a url; receivers only
-    // exist while video is actually flowing in.
-    return producers.some((p) => Array.isArray(p?.receivers) && p.receivers.length > 0);
+    // An idle stream keeps a producer entry with just a url. Bytes, not receivers:
+    // those appear only once something else is watching, 3-10 s after the video does.
+    return producers.some((p) => p?.bytes_recv > 0);
   } catch {
     return false;
   }

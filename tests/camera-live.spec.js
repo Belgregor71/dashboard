@@ -39,7 +39,11 @@ async function withHouse(run) {
       return res.write("--frame\r\n");
     }
     res.setHeader("content-type", "application/json");
-    return res.end(JSON.stringify({ producers: [seen.on ? { receivers: [{}] } : { url: "tcp://127.0.0.1:65535" }] }));
+    return res.end(JSON.stringify({
+      // As read off the real go2rtc: no `receivers` until something is watching.
+      producers: [{ url: "tcp://127.0.0.1:65535" }, ...(seen.on ? [{ format_name: "h264", bytes_recv: 174185 }] : [])],
+      consumers: null
+    }));
   });
   const set = { HA_HOST: upstream.url, HA_TOKEN: "fake", GO2RTC_HOST: upstream.url };
   const before = Object.fromEntries(Object.keys(set).map((key) => [key, process.env[key]]));
