@@ -1437,7 +1437,9 @@ window.CONFIG = {
     // corner shades, which are solved over it. Approved from stills on 2026-11-14.
     // Needs v3MemoryJourney. Force it: window.__coldGlass("frost") / ("mist", 0.5) / ().
     // Off: no `data-cold-glass`, no glass node, the journey exactly as before.
-    v3ColdGlass: false,
+    // FLIPPED ON 2026-12-30: owner saw frost and mist on the wall and said yes.
+    // Rollback: v3ColdGlass: false, then a HARD reload of the kiosk.
+    v3ColdGlass: true,
 
     // Globe flight (round 2, Phase F): an overseas memory by day flies in on a globe
     // instead of the flat map: centred on home, a turn along the great circle with the
@@ -1458,7 +1460,8 @@ window.CONFIG = {
     // depth 0 only, never after dark, never with the panel dark, never under reduced motion,
     // never while rain is on the glass. Needs v3MemoryJourney.
     // Off: no <video> is built at all. Rollback: -> false, then a HARD reload of the kiosk.
-    v3JourneyMotion: false,
+    // FLIPPED ON 2026-12-30: owner saw two bursts on the wall, softer than the still, and said yes.
+    v3JourneyMotion: true,
 
     // The weather line on the Journey, between the day and the hour: "24° now · top of 33° ·
     // drizzle", with "feels" when that is 3° or more above. The plane had one; the journey
