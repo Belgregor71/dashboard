@@ -7,7 +7,7 @@ const css = readFileSync("src/v3/css/tokens.css", "utf8") + readFileSync("src/v3
 async function preview(page, enabled = true) {
   await page.route("**/parcel-animation.js", route => route.fulfill({ contentType: "text/javascript", body: source }));
   await page.route("**/parcel-bus.js", route => route.fulfill({ contentType: "text/javascript", body: readFileSync("src/js/core/eventBus.js", "utf8") }));
-  await page.route("**/parcel-preview", route => route.fulfill({ contentType: "text/html", body: `<style>${css}body{background:#242d29}</style><script>window.CONFIG={features:{v3Parcels:${enabled}}}</script><script type="module">import {initParcelAnimation} from '/parcel-animation.js';import {emit} from '/parcel-bus.js';initParcelAnimation();window.parcel=(kind='delivering',count=1)=>emit('parcel:moment',{kind,count});</script>` }));
+  await page.route("**/parcel-preview", route => route.fulfill({ contentType: "text/html", body: `<style>${css}*{box-sizing:border-box}body{background:#242d29}</style><script>window.CONFIG={features:{v3Parcels:${enabled}}}</script><script type="module">import {initParcelAnimation} from '/parcel-animation.js';import {emit} from '/parcel-bus.js';initParcelAnimation();window.parcel=(kind='delivering',count=1)=>emit('parcel:moment',{kind,count});</script>` }));
   await page.goto("/parcel-preview");
   await page.waitForFunction(() => typeof window.parcel === "function");
 }
@@ -51,6 +51,17 @@ test("the card is set on the system's type and gives the wall to a subject", asy
   await expect(moment).toBeHidden();
   await page.evaluate(() => { document.documentElement.dataset.depth = "0"; });
   await expect(moment).toBeVisible();
+});
+
+test("the card sits between the photo's caption and the media corner", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await preview(page);
+  await page.evaluate(() => window.parcel());
+  await expect(page.locator(".parcel-moment strong")).toHaveText("Parcel on its way");
+  const box = await page.locator(".parcel-moment").boundingBox();
+  expect(box.height).toBeGreaterThan(300);
+  expect(box.y).toBeGreaterThan(349);               // the caption's names end here on the G11
+  expect(box.y + box.height).toBeLessThan(771);     // the now-playing lines start here
 });
 
 test("flag off keeps parcel events silent", async ({ page }) => {

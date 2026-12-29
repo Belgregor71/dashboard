@@ -3,10 +3,10 @@
 .parcel-moment {
   position: fixed;
   right: var(--safe);
-  /* Between the sky line (bottom y152) and the media corner (top y771) on the
-     G11, measured 11-07: bottom-anchored, it covered the now-playing lines.
-     ~400px tall at this width, so it ends near y600. */
-  top: 200px;
+  /* Between the memory's caption (names end y349) and the media corner (top y771),
+     measured 12-30: at 200px it covered the photo's year and place. 391px tall at
+     this width, so it ends at y755. */
+  top: 364px;
   /* Above the stage (10) and the dogs (15), below the house's light (20). */
   z-index: 16;
   width: 560px;
