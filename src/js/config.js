@@ -2197,8 +2197,11 @@ window.CONFIG = {
     // The quiet week gets one STILL drawing per day (sun, cloud, rain, storm...)
     // under its said line: the owner could not read the week at a glance without
     // pictures (2026-12-29). Drawn in the palette, no lottie, nothing moves.
-    // Needs v3WeekQuiet. Off: the icon-free row. Revert: v3WeekIcons: false
-    v3WeekIcons: false,
+    // Needs v3WeekQuiet. Off: the icon-free row.
+    // ON 2026-12-29 (owner OK'd the stills): deployed off at ee9b4ab, live trial on the
+    // G11 drew 7 icons matching the feed, row 895 above the clock at 919, 0 exceptions.
+    // Revert: v3WeekIcons: false
+    v3WeekIcons: true,
     // Said lines fit by MEASUREMENT, never a third line (core/spread.js fitSaid):
     // 132 -> broken at the dot -> 96 -> broken; still over two lines at 96 is
     // marked data-overfit and left as written. A number is glued to the word
