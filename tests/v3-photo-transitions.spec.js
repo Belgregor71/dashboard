@@ -143,8 +143,18 @@ test("no snap at the start: the first shader frames are the outgoing picture as 
   // wider shade (v3JourneySky) ends at x 1330: from 840 the mean read 0.3-2.2, from here 0.06-0.16.
   const clip = { x: 1330, y: 600, width: 590, height: 480 };
   const before = await page.screenshot({ clip });
-  await page.evaluate(() => window.__groundDissolve(2600, 5_000));
-  await expect.poll(() => page.evaluate(() => window.__journey().transition.shown), { timeout: 10_000 }).toBe(true);
+  // Stopped on its first shown frames: the wipe runs on the real clock, and on a loaded PC the
+  // screenshot landed after the front had reached the clip (t 0.41-0.81).
+  await page.evaluate(() => new Promise((held) => {
+    const raf = window.requestAnimationFrame.bind(window);
+    const look = () => {
+      if (!window.__journey().transition.shown) return raf(look);
+      window.requestAnimationFrame = () => 0;
+      held();
+    };
+    window.__groundDissolve(2600, 5_000);
+    raf(look);
+  }));
   const early = await page.screenshot({ clip });
   const t = await page.evaluate(() => window.__journey().transition.t);
   expect(t, "the comparison must be taken while the front is still above the clip").toBeLessThan(0.4);
