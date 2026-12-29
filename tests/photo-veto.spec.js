@@ -362,7 +362,18 @@ test("⚠⚠ vetoing while HALF TWO holds the card hides half two, not half one"
      NEXT frame, so the dissolve is what actually exercises it — and with a pool
      of two pairs the next frame is always the other pair, never the same key. */
   await page.evaluate(() => window.__archiveHalfHold(300));
-  await page.evaluate(() => window.__groundDissolve(60, 200));
+  /* Retried until the photograph really changes, with 5 s to load: a single
+     dissolve at a 200 ms stall is dropped when a loaded machine is slower than
+     that, and this then timed out on half one (2026-12-29; nextMemory in
+     v3-archive.spec.js is the same fix). */
+  const before = await page.evaluate(() => window.__ground().assetId);
+  await expect
+    .poll(async () => {
+      const now = await page.evaluate(() => window.__ground().assetId);
+      if (now === before) await page.evaluate(() => window.__groundDissolve(60, 5_000));
+      return now;
+    }, { timeout: 15_000, intervals: [0, 1_000] })
+    .not.toBe(before);
   await expect
     .poll(() => page.evaluate(() => window.__archive().half), { timeout: 10_000 })
     .toBe(1);
