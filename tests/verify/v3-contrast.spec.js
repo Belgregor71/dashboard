@@ -417,7 +417,7 @@ const VARIANTS = {
   /* The Memory Journey (v3MemoryJourney) — depth 0 as flipped 2026-11-08. The
      variants above pin the PLANE card because they measure the field as its mat;
      the journey pauses the field under its own photograph. */
-  journey: { flags: { v3Archive: true, v3MemoryJourney: true }, grounds: () => ["sky"], title: (g, p) => `the MEMORY JOURNEY, ${p}` },
+  journey: { flags: { v3Archive: true, v3MemoryJourney: true, v3JourneySky: false }, grounds: () => ["sky"], title: (g, p) => `the MEMORY JOURNEY, ${p}` },
   /* The weather line under the day (v3JourneySky), at its longest. Read against `journey`. */
   skyline: {
     flags: { v3Archive: true, v3MemoryJourney: true, v3JourneySky: true },

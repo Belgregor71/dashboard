@@ -1466,8 +1466,10 @@ window.CONFIG = {
     // word covers only the hours still to come, so a storm that has passed drops off; it follows
     // the week ahead's own rule (weekIcon). A reading over 30 min old comes down.
     // Needs v3MemoryJourney. Off: no node, the date and its shade exactly as before.
+    // FLIPPED ON 2026-12-30 by the owner, from stills ("put it on the wall"). Suite 2902/0 with it
+    // off (46f50e2). Tried in-page on the G11 first: line right, clear of the hour and the memory.
     // Revert: v3JourneySky: false, then a HARD reload of the kiosk.
-    v3JourneySky: false,
+    v3JourneySky: true,
 
     // ── The depth census ────────────────────────────────────────────────────
     // Asked on 2026-08-23 and unanswerable: how many times has each depth been
