@@ -28,7 +28,8 @@ happened; a glance at the wall did.
 
 - Before any `git push`, check that no other Claude session or test run is using the test
   port (3210), and that the machine is not under heavy load (e.g. a game running). If it
-  is, say so and wait rather than pushing into a likely gate failure.
+  is, say so and wait rather than pushing into a likely gate failure. Do not retry the
+  gate in a loop while another session holds 3210 — wait or ask.
 - Run the full suite locally and confirm it is green BEFORE pushing; do not use the
   pre-push gate as the first full run.
 - If a push fails, immediately report the exit code and the failing test/reason. Never
@@ -60,6 +61,14 @@ happened; a glance at the wall did.
 - Deploys are pull-based: pushing to `origin/main` triggers the kiosk's `dashboard-deploy.timer` (polls every 5 min; pulls, `npm run build`, restarts `dashboard.service`). Trigger immediately with `ssh pi-dashboard 'sudo systemctl start dashboard-deploy.service'` (oneshot — blocks until done). Use the `/deploy` skill for the full ship-and-verify loop.
 - Access: **`ssh pi-dashboard` → the G11** (192.168.0.183, user `dashboard`, repo at `/home/dashboard/dashboard`). The alias name is **historical and deliberately unchanged** — keeping it means the deploy chain, all 7 skills and the pre-approved permissions need zero edits. The `pi4-rollback` alias (192.168.0.186) is **dead** — that host is retired and times out; don't probe it. Dashboard serves on port 3000 (systemd sets `PORT=3000`, and `.env.example:1` now agrees). Kiosk Chromium exposes CDP on 127.0.0.1:9222 (localhost only — run a node script on the kiosk host to reach it).
 - **Host-specific gotchas on the G11:** `vcgencmd` does not exist — read `tempC` from `/api/system/metrics` (autodetects `k10temp`; `/sys/class/thermal/` is absent entirely). `nproc` is **8**, not 4, so every "% of the box" derived from `gpucpu.sh` changes denominator. `sudo` is narrowed to three passwordless systemctl commands; anything else needs a password. Baselines live in `docs/audit/HOST-BASELINES.md` (the Pi 4 section there is history only).
+- **Visual changes: show stills before the wall.** For any new visual effect or diorama,
+  capture stills/screenshots from the local build and show them to the owner BEFORE the
+  live gate puts it on the wall (the Phase 3 height-map diorama went live during the gate
+  and had to be redone). Live gate samples must exercise the new feature (e.g. serve the
+  Europe pool for globe tests), not only the default content.
+- **Clean up live probes.** Anything a probe injects into the production wall (fake
+  arrivals, test cards) is cleared right after it runs, and the cleanup is confirmed off
+  the box — a fake "S5d's home" card was once left on the wall.
 - During long sessions, commit working progress locally in small checkpoints — but don't push until verified, because pushing to main deploys to the live kiosk.
 - **After a deploy, state per deliverable whether it is DEPLOYED or merely COMMITTED**, and back the "deployed" half with something read off the live box — a screenshot, a CDP eval, a `curl` against `/api/…`, the deployed short SHA. Run `/verify-live` to do this against the session's own checklist; `/verify-push` covers the kiosk mechanics (bundle reload, contrast over the real photo, health). A typeface once shipped while the redesign it was part of did not, and the session reported the whole request as done.
 - **The CSP is ENFORCED on the G11** (`CSP_ENFORCE=1` in its `.env`, since 2026-09-13);
@@ -120,6 +129,10 @@ happened; a glance at the wall did.
   after an async load completes (register before `await`), and time-of-day dependence
   (screensaver auto-engages after sunset; sunrise/briefing windows) — pin the clock
   (e.g. MIDDAY) in specs that assume the awake view.
+- In a flake sweep, report EVERY observed error (e.g. ECONNRESET), including ones you
+  judge out of scope — say why it is parked, never omit it.
+- **A measuring script starts recording before the event**, and logs enough to explain an
+  empty result. The Live Photo probe began sampling after the one burst had played.
 - **A vacuous assertion is not a test.** An assertion that passes on an empty, absent or
   detached node can never fail, and three have shipped here: a 0-height box reports
   `top == bottom ==` the defect's own coordinate and satisfies every clearance check; a
@@ -301,7 +314,10 @@ When debugging camera/doorbell staleness, check config sources (preferredSnapsho
   - 🔑 **Write the script to the scratchpad and run it by path.** Inline `-c` is where
     all three come from. Back up before rewriting anything you cannot regenerate.
   - Repo files here are **CRLF** (`core.autocrlf=true`). Read/normalise/write-back or
-    the whole file shows as changed.
+    the whole file shows as changed. **Never `sed -i` a tracked file** (it rewrites line
+    endings and breaks defect-injection needles) — use Edit.
+- **PowerShell mangles test arguments** — quote them carefully or pass them through
+  `npm test -- <args>`. Run screenshot and test scripts from the repo root.
 
 ### The Cast (Kath and Kim)
 
@@ -337,6 +353,11 @@ motion-divergence station/re-homing theory was falsified by walking the devices.
 **Never write a hypothesis into a runbook, `docs/`, or a memory entry as fact.** The eufy
 runbook had to be rewritten after live probes falsified what it asserted. If it has not
 been probed, the sentence says so.
+
+**A visual bug is fixed only when the state the owner reported is recreated and clean.**
+Recreate it first (same card, headline length, photo and flags), see the fault, then show
+the same state without it. The black background was declared fixed while a wrapped
+headline's veil was still causing it. If it cannot be recreated, say so.
 
 ### Session Workflow — memory & handover
 
