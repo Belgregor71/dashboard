@@ -389,7 +389,8 @@ with TTS playback while speaking. It uses opacity and transform only, with `cont
 - **Don't** set anything below 32px, except the fault pill's 24px FYI.
 - **Don't** use `#000`, `#fff`, a blue-white ink or a cool night.
 - **Don't** use `backdrop-filter` or frosted glass anywhere.
-- **Don't** add a weather icon. The weather lights the surface instead.
+- **Don't** add a weather icon. The weather lights the surface instead. The one exception is the
+  week ahead: one still drawing per day, at the owner's ask (`v3WeekIcons`). Still, never animated.
 - **Don't** add idle loops, breathing, shimmer or anything that moves without a cause the
   room can name. Time passing is not a cause, and neither is a fetch completing.
 - **Don't** animate `width`, `height`, `top`, `left` or `font-size`.

@@ -2194,6 +2194,11 @@ window.CONFIG = {
     // "Wet from Monday." against the real forecast, 0 icons, row clear of the clock.
     // Revert: v3WeekQuiet: false
     v3WeekQuiet: true,
+    // The quiet week gets one STILL drawing per day (sun, cloud, rain, storm...)
+    // under its said line: the owner could not read the week at a glance without
+    // pictures (2026-12-29). Drawn in the palette, no lottie, nothing moves.
+    // Needs v3WeekQuiet. Off: the icon-free row. Revert: v3WeekIcons: false
+    v3WeekIcons: false,
     // Said lines fit by MEASUREMENT, never a third line (core/spread.js fitSaid):
     // 132 -> broken at the dot -> 96 -> broken; still over two lines at 96 is
     // marked data-overfit and left as written. A number is glued to the word

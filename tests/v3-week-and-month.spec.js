@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures/coverage.js";
 import { bootV3 } from "./fixtures/v3boot.js";
-import { dayLabel, weekLine } from "../src/v3/subjects/forecast.js";
+import { dayLabel, weekLine, weekIcon } from "../src/v3/subjects/forecast.js";
 import { eventsAhead, groupAhead } from "../src/v3/subjects/ahead.js";
 import { activeMeal, upcomingDishes } from "../src/v3/core/dinner.js";
 
@@ -220,7 +220,7 @@ test.describe("the week's one line", () => {
 });
 
 test("v3WeekQuiet: the house says the week over a row with no icons, clear of the corner clock", async ({ page }) => {
-  const { pageErrors } = await bootV3(page, { "/api/weather/forecast": WEEK }, { features: { v3WeekQuiet: true } });
+  const { pageErrors } = await bootV3(page, { "/api/weather/forecast": WEEK }, { features: { v3WeekQuiet: true, v3WeekIcons: false } });
   await page.clock.setFixedTime(new Date(2026, 7, 16, 10, 0, 0));
 
   const got = await page.evaluate(async () => {
@@ -258,6 +258,80 @@ test("v3WeekQuiet: the house says the week over a row with no icons, clear of th
   expect(got.stripH).toBeGreaterThan(100);
   expect(got.clockTop).toBeGreaterThan(0);
   expect(got.stripBottom).toBeLessThan(got.clockTop);
+  expect(pageErrors).toEqual([]);
+});
+
+/* ── The week's still drawings (features.v3WeekIcons) ───────────────────── */
+
+test.describe("which drawing a day gets", () => {
+  const icon = (code, pct) => weekIcon({ condition: { code }, rain_chance_pct: pct });
+
+  test("each kind of weather has its own drawing", () => {
+    expect([0, 1, 2, 3, 45].map((c) => icon(c, 5))).toEqual(["sun", "partly", "partly", "cloud", "fog"]);
+    expect([51, 63, 82, 73, 86, 95, 99].map((c) => icon(c, 40)))
+      .toEqual(["rain", "rain", "rain", "snow", "snow", "storm", "storm"]);
+  });
+
+  test("the drawing never contradicts the rain figure", () => {
+    expect(icon(51, 8)).toBe("cloud");    // the live feed, 2026-12-29: drizzle at 8%
+    expect(icon(51, 20)).toBe("rain");    // the figure is printed from 20%
+    expect(icon(0, 59)).toBe("sun");
+    expect(icon(0, 60)).toBe("rain");     // "Rain likely" in the headline
+    expect(icon(51, null)).toBe("rain");  // no figure: the code is all there is
+  });
+
+  test("⚠ weather it cannot see is not drawn as sunshine", () => {
+    expect(icon(null, 5)).toBeNull();
+    expect(icon(12, 5)).toBeNull();
+    expect(weekIcon({})).toBeNull();
+    expect(weekIcon(undefined)).toBeNull();
+  });
+});
+
+test("v3WeekIcons: one still drawing per day under the said line, clear of the corner clock", async ({ page }) => {
+  // Day 6 has no code: an empty box, and the row stays level.
+  const days = WEEK.days.map((d, i) => (i === 5 ? { ...d, condition: { code: null } } : d));
+  const { pageErrors } = await bootV3(page, { "/api/weather/forecast": { days } }, { features: { v3WeekQuiet: true, v3WeekIcons: true } });
+  await page.clock.setFixedTime(new Date(2026, 7, 16, 10, 0, 0));
+
+  const got = await page.evaluate(async () => {
+    await window.__v3Subject("show.forecast");
+    window.__setDepth(3, "spec");
+    await new Promise((r) => setTimeout(r, 200));
+    const mount = document.getElementById("subject-mount");
+    const boxes = [...mount.querySelectorAll(".subject__daystill")];
+    const inside = (svg) => {   // every drawn shape, stroke aside, within its own svg
+      const s = svg.getBoundingClientRect();
+      return [...svg.querySelectorAll("path, circle")].every((n) => {
+        const r = n.getBoundingClientRect();
+        return r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom;
+      });
+    };
+    return {
+      line: mount.querySelector(".subject__weekline")?.textContent ?? null,
+      icons: boxes.map((n) => n.dataset.icon ?? null),
+      sizes: boxes.map((n) => Math.round(n.getBoundingClientRect().height)),
+      svgs: boxes.map((n) => n.querySelectorAll("svg").length),
+      inside: [...mount.querySelectorAll(".subject__daystill svg")].map(inside),
+      moving: mount.getAnimations({ subtree: true }).length,
+      lotties: mount.querySelectorAll(".subject__dayicon, .lottie-fade").length,
+      highTops: [...mount.querySelectorAll(".subject__daytemps")].map((n) => Math.round(n.getBoundingClientRect().top)),
+      rainBottom: Math.max(...[...mount.querySelectorAll(".subject__dayrain")].map((n) => Math.round(n.getBoundingClientRect().bottom))),
+      clockTop: Math.round(document.querySelector(".corner-clock")?.getBoundingClientRect().top ?? 0)
+    };
+  });
+
+  expect(got.line).toBe("Wet from Tuesday.");
+  expect(got.icons).toEqual(["partly", "rain", "rain", "rain", "rain", null, "cloud"]);
+  expect(got.sizes).toEqual(Array(7).fill(128));
+  expect(got.svgs).toEqual([1, 1, 1, 1, 1, 0, 1]);
+  expect(got.inside).toEqual(Array(6).fill(true));
+  expect(got.moving).toBe(0);
+  expect(got.lotties).toBe(0);
+  expect(new Set(got.highTops).size, `temperatures on one line: ${got.highTops}`).toBe(1);
+  expect(got.rainBottom).toBeGreaterThan(400);
+  expect(got.clockTop).toBeGreaterThan(0);
+  expect(got.rainBottom).toBeLessThan(got.clockTop);
   expect(pageErrors).toEqual([]);
 });
 

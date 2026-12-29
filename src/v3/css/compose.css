@@ -1555,6 +1555,16 @@ body[data-holiday] .photo::after {
 .subject--forecast[data-quiet] .subject__day { justify-content: flex-start; }
 .subject__dayrain[data-wet] { color: var(--ink); }
 
+/* features.v3WeekIcons — one still drawing per day (subjects/week-icons.js). */
+.subject__daystill { width: 128px; height: 128px; flex: 0 0 auto; }
+.subject__daystill svg { display: block; width: 100%; height: 100%; fill: none; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.subject__daystill .wx-sun { fill: var(--warm); stroke: var(--warm); }
+.subject__daystill .wx-cloud { fill: var(--ink); }
+.subject__daystill .wx-dark { fill: var(--ink-faint); }
+.subject__daystill .wx-line { stroke: var(--ink); }
+.subject__daystill .wx-drop { stroke: var(--week-rain); }
+.subject__daystill .wx-bolt { fill: var(--warm); }
+
 /* ── The month ahead ────────────────────────────────────────────────────────
    Groups stacked, each a heading over its rows. Scrolls for the same reason the
    recipe method does — the alternative is silently cutting the end off, and

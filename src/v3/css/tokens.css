@@ -251,6 +251,7 @@
   --robot-trail: rgb(130 220 255);
   --robot-ring: rgb(30 140 235);
   --robot-error: rgb(255 122 60);
+  --week-rain: oklch(0.78 0.11 235);   /* the week's still icons: drops and flakes */
   --bin-body: #23272a;
   --bin-hinge: #4a5055;
 }

@@ -31,6 +31,7 @@
 import { frame, title, getJson } from "./dom.js";
 import { getWeatherAnimationFilename } from "../../js/config/weather-animations.js";
 import { loadLottieAnimation } from "../../js/helpers/lottie.js";
+import { WEEK_ICONS } from "./week-icons.js";
 
 const TZ = "Australia/Brisbane";
 
@@ -96,6 +97,25 @@ export function weekLine(days, now = new Date()) {
   return week.length === 1 ? "Dry today." : `Dry for the next ${week.length} days.`;
 }
 
+/**
+ * features.v3WeekIcons: which still drawing a day gets, or null for none.
+ *
+ * The rain figure outranks the code at both ends, so picture, figure and
+ * headline agree: Open-Meteo codes a day by its worst hour, and on 2026-12-29
+ * it sent "light drizzle" for a day with an 8% chance of rain. A missing or
+ * unknown code draws nothing (the lottie map falls back to a full sun).
+ */
+export function weekIcon(day) {
+  const code = day?.condition?.code;
+  const pct = day?.rain_chance_pct;
+  if (code == null) return null;
+  if (code >= 95) return "storm";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+  if (code >= 51) return pct != null && pct < RAIN_FLOOR_PCT ? "cloud" : "rain";
+  if (pct >= WET_PCT) return "rain";
+  return { 0: "sun", 1: "partly", 2: "partly", 3: "cloud", 45: "fog", 48: "fog" }[code] ?? null;
+}
+
 function round(n) {
   return Number.isFinite(Number(n)) ? String(Math.round(Number(n))) : null;
 }
@@ -148,8 +168,10 @@ export async function showForecast({ now = new Date(), animate = true } = {}) {
   }
 
   /* features.v3WeekQuiet: the house answers in one said line, and the row
-     underneath drops its icons (DESIGN.md: no weather icons, no idle loops). */
+     underneath drops its animated icons (DESIGN.md: no idle loops).
+     features.v3WeekIcons gives each day a still drawing instead. */
   const quiet = flag("v3WeekQuiet");
+  const stills = quiet && flag("v3WeekIcons");
   let parent = node;
   if (quiet) {
     node.dataset.quiet = "1";
@@ -195,6 +217,16 @@ export async function showForecast({ now = new Date(), animate = true } = {}) {
       const icon = document.createElement("div");
       icon.className = "subject__dayicon";
       icon.id = `v3-week-icon-${i}`;
+      cell.appendChild(icon);
+    } else if (stills) {
+      // The box is always there, so a day with no drawing keeps the row level.
+      const icon = document.createElement("div");
+      icon.className = "subject__daystill";
+      const kind = weekIcon(day);
+      if (kind) {
+        icon.dataset.icon = kind;
+        icon.innerHTML = WEEK_ICONS[kind];   // our own constant markup, never feed text
+      }
       cell.appendChild(icon);
     }
 
