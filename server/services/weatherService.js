@@ -73,7 +73,7 @@ export async function fetchWeatherRaw({ lat, lon }) {
   // cloudcover feeds the V3 substrate's cloud term. It rides the hourly block
   // we already request, so this costs no extra upstream call.
   // windgusts_10m feeds the field's gust term (v3FieldCauses) — same block, no extra call.
-  url.searchParams.set("hourly", "apparent_temperature,relativehumidity_2m,precipitation_probability,uv_index,windspeed_10m,cloudcover,windgusts_10m");
+  url.searchParams.set("hourly", "weathercode,apparent_temperature,relativehumidity_2m,precipitation_probability,uv_index,windspeed_10m,cloudcover,windgusts_10m");
   // Short-range nowcast (Phase 3): 15-min precip for the next ~3h. Ignored by
   // the now/forecast normalizers; read only by normalizeNowcast.
   url.searchParams.set("minutely_15", "precipitation,precipitation_probability");
@@ -92,6 +92,30 @@ export async function fetchWeatherRaw({ lat, lon }) {
 export function conditionFor(code) {
   const [label, icon, intensity, thunder] = CODE_LABELS.get(code) || ["Unavailable", null, null, false];
   return { code: Number.isFinite(code) ? code : null, label, icon, intensity, thunder };
+}
+
+/* What the REST of today will do (v3JourneySky): the worst of the sky now and the hours
+   still to come, so a storm that has passed is not forecast again at tea time. An hourly
+   code is the sky AT that hour, so the current hour's is already behind us. While it is
+   wet now the chance of rain is null: weekIcon would read a dry evening's 5% as "no rain". */
+function restOfDay(raw) {
+  const { time, weathercode: nowCode } = raw?.current_weather || {};
+  const { time: hours, weathercode: codes, precipitation_probability: chances } = raw?.hourly || {};
+  if (typeof time !== "string" || !Array.isArray(hours) || !Array.isArray(codes)) {
+    return {
+      condition: conditionFor(raw?.daily?.weathercode?.[0]),
+      rain_chance_pct: raw?.daily?.precipitation_probability_max?.[0] ?? null
+    };
+  }
+  const ahead = hours.map((_, i) => i).filter((i) => hours[i] > time && hours[i].slice(0, 10) === time.slice(0, 10));
+  const worst = (values) => {
+    const known = values.filter(Number.isFinite);
+    return known.length ? Math.max(...known) : null;
+  };
+  return {
+    condition: conditionFor(worst([nowCode, ...ahead.map((i) => codes[i])])),
+    rain_chance_pct: nowCode >= 51 ? null : worst(ahead.map((i) => chances?.[i]))
+  };
 }
 
 /** @returns {WeatherNowNormalized} */
@@ -133,9 +157,7 @@ export function normalizeWeatherNow(raw) {
     day: {
       high_c: daily?.temperature_2m_max?.[0] ?? null,
       low_c: daily?.temperature_2m_min?.[0] ?? null,
-      // What today will DO, beside now.condition's sky this minute (v3JourneySky).
-      condition: conditionFor(daily?.weathercode?.[0]),
-      rain_chance_pct: daily?.precipitation_probability_max?.[0] ?? null,
+      rest: restOfDay(raw),
       sunrise: daily?.sunrise?.[0] ?? null,
       sunset: daily?.sunset?.[0] ?? null
     }
@@ -210,7 +232,7 @@ export function weatherFallbackNow() {
       uv: null,
       rain_chance_pct: null
     },
-    day: { high_c: null, low_c: null, condition: conditionFor(null), rain_chance_pct: null, sunrise: null, sunset: null }
+    day: { high_c: null, low_c: null, rest: { condition: conditionFor(null), rain_chance_pct: null }, sunrise: null, sunset: null }
   };
 }
 
@@ -258,8 +280,11 @@ export function normalizeBomNow(bom) {
     day: {
       high_c: numberOrNull(today.temperature),
       low_c: numberOrNull(today.templow),
-      condition: conditionFor(haConditionToWmoCode(today.condition)),
-      rain_chance_pct: numberOrNull(today.precipitation_probability),
+      // BOM's entity has no hourly forecast, so the whole day stands in.
+      rest: {
+        condition: conditionFor(haConditionToWmoCode(today.condition)),
+        rain_chance_pct: numberOrNull(today.precipitation_probability)
+      },
       sunrise: null,
       sunset: null
     }

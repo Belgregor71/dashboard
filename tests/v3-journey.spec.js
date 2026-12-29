@@ -655,7 +655,7 @@ test("leaving depth 0 mid-burst releases the video at once", async ({ page }) =>
 
 const reads = (temp, feels, high, code, label, pct = null) => ({
   now: { temp_c: temp, feels_like_c: feels, condition: { code: 45, label: "Fog" }, wind_kph: 0, cloud_pct: 30 },
-  day: { high_c: high, low_c: 20, condition: { code, label }, rain_chance_pct: pct }
+  day: { high_c: high, low_c: 20, rest: { condition: { code, label }, rain_chance_pct: pct }, sunset: "2026-07-06T17:05" }
 });
 const WILD = reads(24.1, 28.7, 33.2, 96, "Thunderstorm with hail", 84);
 
@@ -664,12 +664,18 @@ test("the weather line says what is known and nothing else", () => {
   expect(journeySkyLine(reads(24.1, 25, 33, 53, "Drizzle", 29))).toBe("24° now · top of 33° · drizzle");
   expect(journeySkyLine(WILD)).toBe("24°, feels 29° · top of 33° · storms, hail");
   // Past its forecast top, the top is what it has reached.
-  expect(journeySkyLine(reads(35.2, 35, 33, 0, "Clear", 0))).toBe("35° now · top of 35° · sunny");
+  expect(journeySkyLine(reads(35.2, 35, 33, 0, "Clear", 0), MIDDAY)).toBe("35° now · top of 35° · sunny");
   expect(journeySkyLine(reads(18, 12, 21, 3, "Cloudy", 5))).toBe("18° now · top of 21° · cloudy");
   // The server's own fallback: every field null. Number(null) is 0, and 0° is a lie.
   const none = { code: null, label: "Unavailable" };
-  expect(journeySkyLine({ now: { temp_c: null, feels_like_c: null, condition: none }, day: { high_c: null, condition: none, rain_chance_pct: null } })).toBeNull();
+  expect(journeySkyLine({ now: { temp_c: null, feels_like_c: null, condition: none }, day: { high_c: null, rest: { condition: none, rain_chance_pct: null } } })).toBeNull();
   expect(journeySkyLine(null)).toBeNull();
+  // Never "sunny" after sunset; an unknown sunset claims no darkness.
+  const fine = reads(20, 20, 24, 0, "Clear", 0);
+  expect(journeySkyLine(fine, new Date("2026-07-06T17:04"))).toContain("sunny");
+  expect(journeySkyLine(fine, new Date("2026-07-06T17:06"))).toBe("20° now · top of 24° · clear");
+  fine.day.sunset = null;
+  expect(journeySkyLine(fine, new Date("2026-07-06T17:06"))).toContain("sunny");
   // A server without the new field still gives the numbers.
   expect(journeySkyLine({ now: { temp_c: 24 }, day: { high_c: 33 } })).toBe("24° now · top of 33°");
 });

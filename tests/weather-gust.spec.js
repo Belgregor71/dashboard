@@ -45,11 +45,36 @@ const raw = (gusts) => ({
   daily: { temperature_2m_max: [27], temperature_2m_min: [16], weathercode: [96], precipitation_probability_max: [84], sunrise: ["x"], sunset: ["y"] }
 });
 
-test("today's own condition rides beside the sky this minute, and validates", () => {
+/* The wall's forecast word (v3JourneySky). Hour by hour, a storm at 15:00 on a day the daily
+   code calls 96 whatever the time. */
+const stormy = (time, nowCode, codes = { 15: 96 }) => {
+  const r = raw();
+  const hh = [...Array(24).keys()];
+  r.current_weather = { ...r.current_weather, time: `2026-09-22T${time}`, weathercode: nowCode };
+  r.hourly = {
+    time: [...hh.map((h) => `2026-09-22T${String(h).padStart(2, "0")}:00`), "2026-09-23T00:00"],
+    weathercode: [...hh.map((h) => codes[h] ?? 2), 95],
+    precipitation_probability: [...hh.map((h) => (codes[h] ? 80 : 10)), 99]
+  };
+  return normalizeWeatherNow(r).day.rest;
+};
+
+test("the forecast word covers only what is still to come: a passed storm is gone", () => {
+  expect(stormy("09:15", 2)).toEqual({ condition: { code: 96, label: "Thunderstorm with hail", icon: "storm", intensity: "heavy", thunder: true }, rain_chance_pct: 80 });
+  // Overhead now: still said, and a dry evening's chance must not talk it down.
+  expect(stormy("15:15", 95)).toMatchObject({ condition: { code: 95 }, rain_chance_pct: null });
+  // Through, inside its own hour. Tomorrow's 00:00 storm is not today's.
+  expect(stormy("15:30", 2)).toMatchObject({ condition: { code: 2 }, rain_chance_pct: 10 });
+  // A second one still to come is still forecast.
+  expect(stormy("15:30", 2, { 15: 96, 19: 95 })).toMatchObject({ condition: { code: 95 }, rain_chance_pct: 80 });
+  // The last hour has nothing ahead but the sky now.
+  expect(stormy("23:15", 3)).toMatchObject({ condition: { code: 3 }, rain_chance_pct: null });
+});
+
+test("no hourly codes: the whole day stands in, and every path validates", () => {
   const now = normalizeWeatherNow(raw());
   expect(now.now.condition.code).toBe(3);
-  expect(now.day.condition).toEqual({ code: 96, label: "Thunderstorm with hail", icon: "storm", intensity: "heavy", thunder: true });
-  expect(now.day.rain_chance_pct).toBe(84);
+  expect(now.day.rest).toMatchObject({ condition: { code: 96 }, rain_chance_pct: 84 });
   expect(valid(now).ok).toBe(true);
   expect(valid(weatherFallbackNow()).ok).toBe(true);
 });
@@ -72,6 +97,7 @@ test("the request ASKS Open-Meteo for windgusts_10m, in the hourly block", async
   }
   expect(seen, "the local upstream was never called").not.toBeNull();
   expect((seen.searchParams.get("hourly") || "").split(",")).toContain("windgusts_10m");
+  expect((seen.searchParams.get("hourly") || "").split(",")).toContain("weathercode"); // the rest of the day
 });
 
 test("a gust is read from the CURRENT hour — not the first, not the next", () => {

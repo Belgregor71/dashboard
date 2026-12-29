@@ -58,12 +58,16 @@ export const weatherNowSchema = {
     },
     day: {
       type: "object",
-      required: ["high_c", "low_c", "condition", "rain_chance_pct", "sunrise", "sunset"],
+      required: ["high_c", "low_c", "rest", "sunrise", "sunset"],
       properties: {
         high_c: nullableNumber,
         low_c: nullableNumber,
-        condition,
-        rain_chance_pct: nullableNumber,
+        rest: {
+          type: "object",
+          required: ["condition", "rain_chance_pct"],
+          properties: { condition, rain_chance_pct: nullableNumber },
+          additionalProperties: false
+        },
         sunrise: nullableString,
         sunset: nullableString
       },

@@ -421,7 +421,7 @@ const VARIANTS = {
   /* The weather line under the day (v3JourneySky), at its longest. Read against `journey`. */
   skyline: {
     flags: { v3Archive: true, v3MemoryJourney: true, v3JourneySky: true },
-    routes: { "/api/weather/now": () => ({ now: { wind_kph: 0, wind_bearing: null, wind_gust_kph: null, cloud_pct: 20, humidity_pct: 60, uv: null, rain_chance_pct: null, temp_c: 34, feels_like_c: 39, condition: { code: 1, label: "Mostly clear", icon: "clear", intensity: null, thunder: false } }, day: { high_c: 38, low_c: 24, condition: { code: 57, label: "Freezing drizzle", icon: "rain", intensity: "heavy", thunder: false }, rain_chance_pct: 90 } }) },
+    routes: { "/api/weather/now": () => ({ now: { wind_kph: 0, wind_bearing: null, wind_gust_kph: null, cloud_pct: 20, humidity_pct: 60, uv: null, rain_chance_pct: null, temp_c: 34, feels_like_c: 39, condition: { code: 1, label: "Mostly clear", icon: "clear", intensity: null, thunder: false } }, day: { high_c: 38, low_c: 24, rest: { condition: { code: 57, label: "Freezing drizzle", icon: "rain", intensity: "heavy", thunder: false }, rain_chance_pct: 90 } } }) },
     grounds: () => ["sky"],
     title: (g, p) => `the MEMORY JOURNEY with the WEATHER LINE, ${p}`
   },
