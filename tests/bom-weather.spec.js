@@ -52,6 +52,10 @@ test("BOM now maps into a schema-valid WeatherNow", () => {
   expect(now.day.high_c).toBe(21);
   expect(now.day.low_c).toBe(11);
   expect(now.now.rain_chance_pct).toBe(50);
+  // What today will do comes from forecast day 0 too (the wall's weather line).
+  expect(now.day.condition).toEqual(normalizeBomForecast(BOM_FIXTURE).days[0].condition);
+  expect(now.day.condition.code).not.toBeNull();
+  expect(now.day.rain_chance_pct).toBe(50);
 });
 
 test("BOM forecast maps into a schema-valid WeatherForecast", () => {

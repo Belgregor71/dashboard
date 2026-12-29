@@ -8,6 +8,7 @@ import {
   photoFit,
   memoryRight
 } from "../src/v3/core/journey-geo.js";
+import { journeySkyLine, dayWords, SKY_MAX_AGE_MS } from "../src/v3/core/journey-sky.js";
 import { COUNTRIES } from "../src/v3/core/journey-world.js";
 import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
@@ -131,7 +132,7 @@ const at = (id, extra = {}) => ({
 const SAMUI = { city: "Ko Samui", state: "Surat Thani", country: "Thailand", lat: 9.53, lng: 100.06 };
 const NUDGEE = { city: "Nudgee", state: "Queensland", country: "Australia", lat: -27.37, lng: 153.08 };
 
-async function boot(page, { pool, journey = true, clock = MIDDAY, thumbs = null, immichDown = false, worldDown = false, reduced = false, motion = false } = {}) {
+async function boot(page, { pool, journey = true, clock = MIDDAY, thumbs = null, immichDown = false, worldDown = false, reduced = false, motion = false, sky = false } = {}) {
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
   await page.clock.setFixedTime(clock);
@@ -152,6 +153,7 @@ async function boot(page, { pool, journey = true, clock = MIDDAY, thumbs = null,
         `\nwindow.CONFIG.features.v3PhotoTransitions = false;` +
         // The flat map is this spec's subject; v3JourneyGlobe replaces it (v3-journey-globe.spec.js).
         `\nwindow.CONFIG.features.v3JourneyGlobe = false;` +
+        `\nwindow.CONFIG.features.v3JourneySky = ${Boolean(sky)};` +
         `\nwindow.CONFIG.features.v3JourneyMotion = ${motion};\n`
     });
   });
@@ -176,6 +178,7 @@ async function boot(page, { pool, journey = true, clock = MIDDAY, thumbs = null,
       return route.fulfill({ contentType: "image/svg+xml", body: PHOTOS[kindOf(id)] });
     });
   }
+  if (sky) await page.route("**/api/weather/now", (route) => route.fulfill(sky.down ? { status: 502, body: "{}" } : { json: sky }));
   if (worldDown) await page.route("**/journey-world*", (route) => route.abort());
   await page.goto("/v3/");
   await page.waitForFunction(() => typeof window.__ground === "function");
@@ -646,4 +649,83 @@ test("leaving depth 0 mid-burst releases the video at once", async ({ page }) =>
   expect(c.src, "the depth change did not release the clip").toBeNull();
   expect(c).toMatchObject({ shown: false, attached: false, armed: false, paused: true });
   expect(errors).toEqual([]);
+});
+
+/* ── The weather line (features.v3JourneySky) ────────────────────────────── */
+
+const reads = (temp, feels, high, code, label, pct = null) => ({
+  now: { temp_c: temp, feels_like_c: feels, condition: { code: 45, label: "Fog" }, wind_kph: 0, cloud_pct: 30 },
+  day: { high_c: high, low_c: 20, condition: { code, label }, rain_chance_pct: pct }
+});
+const WILD = reads(24.1, 28.7, 33.2, 96, "Thunderstorm with hail", 84);
+
+test("the weather line says what is known and nothing else", () => {
+  // The day's own word, never the sky this minute (Fog).
+  expect(journeySkyLine(reads(24.1, 25, 33, 53, "Drizzle", 29))).toBe("24° now · top of 33° · drizzle");
+  expect(journeySkyLine(WILD)).toBe("24°, feels 29° · top of 33° · storms, hail");
+  // Past its forecast top, the top is what it has reached.
+  expect(journeySkyLine(reads(35.2, 35, 33, 0, "Clear", 0))).toBe("35° now · top of 35° · sunny");
+  expect(journeySkyLine(reads(18, 12, 21, 3, "Cloudy", 5))).toBe("18° now · top of 21° · cloudy");
+  // The server's own fallback: every field null. Number(null) is 0, and 0° is a lie.
+  const none = { code: null, label: "Unavailable" };
+  expect(journeySkyLine({ now: { temp_c: null, feels_like_c: null, condition: none }, day: { high_c: null, condition: none, rain_chance_pct: null } })).toBeNull();
+  expect(journeySkyLine(null)).toBeNull();
+  // A server without the new field still gives the numbers.
+  expect(journeySkyLine({ now: { temp_c: 24 }, day: { high_c: 33 } })).toBe("24° now · top of 33°");
+});
+
+test("the day's word agrees with the week's drawing", () => {
+  const word = (code, label, pct) => dayWords({ condition: { code, label }, rain_chance_pct: pct });
+  expect(word(51, "Light drizzle", 8)).toBe("cloudy");
+  expect(word(3, "Cloudy", 80)).toBe("rain likely");
+  expect(word(95, "Thunderstorm", 40)).toBe("storms");
+  expect(word(82, "Heavy showers", 90)).toBe("heavy showers");
+  expect(word(2, "Partly cloudy", 5)).toBe("partly cloudy");
+});
+
+test("sky flag OFF: no node, and the day stays where it was", async ({ page }) => {
+  await boot(page, { pool: [at("dark-1"), at("dark-2")] });
+  await firstUp(page);
+  const r = await page.evaluate(() => ({
+    nodes: document.querySelectorAll(".journey__sky").length,
+    wide: document.querySelector(".journey").dataset.sky ?? null,
+    todayBottom: Math.round(document.querySelector(".journey__today").getBoundingClientRect().bottom)
+  }));
+  expect(r).toEqual({ nodes: 0, wide: null, todayBottom: 813 });
+});
+
+test("sky flag ON: the line sits between the day and the hour, clear of the memory", async ({ page }) => {
+  const LONG = { ...SAMUI, people: ["Greg", "Brett", "Melanie", "Sam"] };
+  const errors = await boot(page, { pool: [at("bright-1", LONG), at("bright-2", LONG)], sky: WILD });
+  await firstUp(page);
+  await expect.poll(async () => (await journey(page)).sky).toBe("24°, feels 29° · top of 33° · storms, hail");
+  const r = await page.evaluate(() => Object.fromEntries(
+    [["sky", ".journey__sky"], ["today", ".journey__today"], ["hour", "#hour"], ["memory", ".journey__memory"]].map(([k, q]) => {
+      const b = document.querySelector(q).getBoundingClientRect();
+      return [k, { x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }];
+    })
+  ));
+  for (const k of ["sky", "today", "hour", "memory"]) {
+    expect(r[k].w, k).toBeGreaterThan(50);
+    expect(r[k].h, k).toBeGreaterThan(20);
+  }
+  expect(r.today.b).toBeLessThanOrEqual(r.sky.y);
+  expect(r.sky.b).toBeLessThanOrEqual(r.hour.y);
+  expect(r.memory.b).toBeLessThanOrEqual(r.today.y);
+  // Inside the corner solveShades reads (8 of 16 cells).
+  expect(r.sky.r).toBeLessThanOrEqual(960);
+  expect(errors).toEqual([]);
+});
+
+test("a feed that is down shows no line, and one that stops takes its line with it", async ({ page }) => {
+  await boot(page, { pool: [at("dark-1"), at("dark-2")], sky: WILD });
+  await firstUp(page);
+  await expect.poll(async () => (await journey(page)).sky).toContain("24°");
+  await page.route("**/api/weather/now", (route) => route.fulfill({ status: 502, body: "{}" }));
+  await page.clock.setFixedTime(new Date(MIDDAY.getTime() + SKY_MAX_AGE_MS + 60_000));
+  await expect.poll(async () => (await journey(page)).sky, { timeout: 30_000 }).toBeNull();
+  expect(await page.evaluate(() => {
+    const el = document.querySelector(".journey__sky");
+    return [getComputedStyle(el).display, Math.round(document.querySelector(".journey__today").getBoundingClientRect().bottom)];
+  })).toEqual(["none", 813]);
 });

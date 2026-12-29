@@ -452,9 +452,9 @@ const anyHouseStoreFlag = () =>
    reading rather than two fetches minutes apart. The poll below skips its fetch
    while the store is fresh and resumes on its own when it is not
    (services/houseStream.js). Flag off: never attached, the poll always fetches. */
-function onFieldObservation({ key, value } = {}) {
+function onFieldObservation({ key, value, at } = {}) {
   if (key !== "weather" || !value || !flag("v3HouseStoreField")) return;
-  applyWeather(value);
+  applyWeather(value, at);
 }
 
 async function loadWeather() {
@@ -473,7 +473,7 @@ async function loadWeather() {
   }
 }
 
-function applyWeather(reading) {
+function applyWeather(reading, at) {
   try {
     weather = reading;
     pushCauses();
@@ -485,7 +485,7 @@ function applyWeather(reading) {
        weather stage is earlier in boot than the ground stage — so the line is
        HELD by the module and painted when the surface is built. Without that it
        would stay blank until the ten-minute poll came round. */
-    archiveSky(weather);
+    archiveSky(weather, at);
   } catch {
     // Same swallow the fetch path always had around these three: a painter
     // that throws must not take the reading's other consumers down with it.

@@ -1460,6 +1460,14 @@ window.CONFIG = {
     // Off: no <video> is built at all. Rollback: -> false, then a HARD reload of the kiosk.
     v3JourneyMotion: false,
 
+    // The weather line on the Journey, between the day and the hour: "24° now · top of 33° ·
+    // drizzle", with "feels" when that is 3° or more above. The plane had one; the journey
+    // dropped it on 2026-11-08. Owner, 2026-12-30: the weather is extreme, put it back. The day's
+    // word follows the week ahead's own rule (weekIcon). A reading over 30 min old comes down.
+    // Needs v3MemoryJourney. Off: no node, the date and its shade exactly as before.
+    // Revert: v3JourneySky: false, then a HARD reload of the kiosk.
+    v3JourneySky: false,
+
     // ── The depth census ────────────────────────────────────────────────────
     // Asked on 2026-08-23 and unanswerable: how many times has each depth been
     // reached in the last fortnight? Nothing knew. core/depth.js keeps one

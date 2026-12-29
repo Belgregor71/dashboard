@@ -133,6 +133,9 @@ export function normalizeWeatherNow(raw) {
     day: {
       high_c: daily?.temperature_2m_max?.[0] ?? null,
       low_c: daily?.temperature_2m_min?.[0] ?? null,
+      // What today will DO, beside now.condition's sky this minute (v3JourneySky).
+      condition: conditionFor(daily?.weathercode?.[0]),
+      rain_chance_pct: daily?.precipitation_probability_max?.[0] ?? null,
       sunrise: daily?.sunrise?.[0] ?? null,
       sunset: daily?.sunset?.[0] ?? null
     }
@@ -207,7 +210,7 @@ export function weatherFallbackNow() {
       uv: null,
       rain_chance_pct: null
     },
-    day: { high_c: null, low_c: null, sunrise: null, sunset: null }
+    day: { high_c: null, low_c: null, condition: conditionFor(null), rain_chance_pct: null, sunrise: null, sunset: null }
   };
 }
 
@@ -255,6 +258,8 @@ export function normalizeBomNow(bom) {
     day: {
       high_c: numberOrNull(today.temperature),
       low_c: numberOrNull(today.templow),
+      condition: conditionFor(haConditionToWmoCode(today.condition)),
+      rain_chance_pct: numberOrNull(today.precipitation_probability),
       sunrise: null,
       sunset: null
     }

@@ -386,6 +386,32 @@
   text-shadow: var(--ink-shadow);
   white-space: nowrap;
 }
+/* The weather line (v3JourneySky) sits between the day and the hour, and the day
+   moves up for it only while there is one. */
+:root[data-journey="1"] .journey__sky {
+  position: absolute;
+  left: var(--safe);
+  bottom: calc(var(--safe) + var(--t-hour) * 0.9 + 20px);
+  z-index: 5;
+  margin: 0;
+  font-family: var(--font-measured);
+  font-weight: 400;
+  font-size: var(--t-measured-2);
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  text-shadow: var(--ink-shadow);
+  white-space: nowrap;
+}
+:root[data-journey="1"] .journey__sky[data-blank="1"] { display: none; }
+:root[data-journey="1"] .journey__sky[data-blank="0"] ~ .journey__today {
+  bottom: calc(var(--safe) + var(--t-hour) * 0.9 + 20px + var(--t-measured-2) * 1.1 + 12px);
+}
+:root[data-journey="1"] .journey[data-sky="1"] .journey__shade--today {
+  background: radial-gradient(ellipse 1000px 500px at 330px calc(100% - 240px),
+    var(--j-shade) 0%, oklch(0.12 0.006 60 / 0.9) 30%, oklch(0.12 0.006 60 / 0.55) 52%,
+    oklch(0.12 0.006 60 / 0.22) 74%, oklch(0.12 0.006 60 / 0.06) 90%, transparent 100%);
+}
 /* The hour carries no lift on this surface: nothing sits under it. */
 :root[data-journey="1"][data-archive="1"][data-depth="0"] { --hour-lift: 0px; }
 

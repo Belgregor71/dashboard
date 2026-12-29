@@ -42,7 +42,16 @@ const raw = (gusts) => ({
     cloudcover: [40, 50, 60],
     ...(gusts ? { windgusts_10m: gusts } : {})
   },
-  daily: { temperature_2m_max: [27], temperature_2m_min: [16], sunrise: ["x"], sunset: ["y"] }
+  daily: { temperature_2m_max: [27], temperature_2m_min: [16], weathercode: [96], precipitation_probability_max: [84], sunrise: ["x"], sunset: ["y"] }
+});
+
+test("today's own condition rides beside the sky this minute, and validates", () => {
+  const now = normalizeWeatherNow(raw());
+  expect(now.now.condition.code).toBe(3);
+  expect(now.day.condition).toEqual({ code: 96, label: "Thunderstorm with hail", icon: "storm", intensity: "heavy", thunder: true });
+  expect(now.day.rain_chance_pct).toBe(84);
+  expect(valid(now).ok).toBe(true);
+  expect(valid(weatherFallbackNow()).ok).toBe(true);
 });
 
 test("the request ASKS Open-Meteo for windgusts_10m, in the hourly block", async () => {

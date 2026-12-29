@@ -1,5 +1,17 @@
 const nullableNumber = { anyOf: [{ type: "number" }, { type: "null" }] };
 const nullableString = { anyOf: [{ type: "string" }, { type: "null" }] };
+const condition = {
+  type: "object",
+  required: ["code", "label", "icon", "intensity", "thunder"],
+  properties: {
+    code: nullableNumber,
+    label: nullableString,
+    icon: nullableString,
+    intensity: { anyOf: [{ enum: ["light", "moderate", "heavy"] }, { type: "null" }] },
+    thunder: { type: "boolean" }
+  },
+  additionalProperties: false
+};
 
 export const weatherNowSchema = {
   type: "object",
@@ -46,10 +58,12 @@ export const weatherNowSchema = {
     },
     day: {
       type: "object",
-      required: ["high_c", "low_c", "sunrise", "sunset"],
+      required: ["high_c", "low_c", "condition", "rain_chance_pct", "sunrise", "sunset"],
       properties: {
         high_c: nullableNumber,
         low_c: nullableNumber,
+        condition,
+        rain_chance_pct: nullableNumber,
         sunrise: nullableString,
         sunset: nullableString
       },

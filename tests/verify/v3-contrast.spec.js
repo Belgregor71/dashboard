@@ -418,6 +418,13 @@ const VARIANTS = {
      variants above pin the PLANE card because they measure the field as its mat;
      the journey pauses the field under its own photograph. */
   journey: { flags: { v3Archive: true, v3MemoryJourney: true }, grounds: () => ["sky"], title: (g, p) => `the MEMORY JOURNEY, ${p}` },
+  /* The weather line under the day (v3JourneySky), at its longest. Read against `journey`. */
+  skyline: {
+    flags: { v3Archive: true, v3MemoryJourney: true, v3JourneySky: true },
+    routes: { "/api/weather/now": () => ({ now: { wind_kph: 0, wind_bearing: null, wind_gust_kph: null, cloud_pct: 20, humidity_pct: 60, uv: null, rain_chance_pct: null, temp_c: 34, feels_like_c: 39, condition: { code: 1, label: "Mostly clear", icon: "clear", intensity: null, thunder: false } }, day: { high_c: 38, low_c: 24, condition: { code: 57, label: "Freezing drizzle", icon: "rain", intensity: "heavy", thunder: false }, rain_chance_pct: 90 } }) },
+    grounds: () => ["sky"],
+    title: (g, p) => `the MEMORY JOURNEY with the WEATHER LINE, ${p}`
+  },
   /* The grade over the journey (v3GoldenHour), FORCED in bootV3 — rain by day,
      night by night. Read against `journey`, its twin. */
   grade: { flags: { v3Archive: true, v3MemoryJourney: true, v3GoldenHour: true }, grounds: () => ["sky"], title: (g, p) => `the MEMORY JOURNEY under the GRADE (${p === "night" ? "night" : "rain"}), ${p}` },
@@ -585,7 +592,10 @@ async function bootV3(page, { ground, phase, variant = "off" }) {
   const fieldOwnsRain = variant === "weather" || variant === "causes";
   /* The journey takes the whole overlay off depth 0 (no rain over the
      photograph): assert THAT, since a pane painting there is its defect. */
-  if (variant === "journey" || variant === "grade" || variant === "glass") {
+  if (variant === "journey" || variant === "skyline" || variant === "grade" || variant === "glass") {
+    if (variant === "skyline") {
+      expect(await page.evaluate(() => window.__journey().sky), "the weather line is not on the glass").toContain("feels 39°");
+    }
     expect(await page.evaluate(() => {
       const o = document.querySelector(".atmo-overlay");
       return o && document.documentElement.dataset.depth === "0" ? getComputedStyle(o).display : "not measured";

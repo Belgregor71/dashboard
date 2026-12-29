@@ -469,6 +469,9 @@ test.describe("weather", () => {
     expect([null, "light", "moderate", "heavy"]).toContain(body.now.condition.intensity);
     expect(typeof body.now.condition.thunder).toBe("boolean");
     expect(body).toHaveProperty("day");
+    // What today will do (v3JourneySky), on every path like the fields below.
+    expect(typeof body.day.condition.label).toBe("string");
+    expect(body.day).toHaveProperty("rain_chance_pct");
 
     // Substrate causes: wind_bearing and cloud_pct must be PRESENT on every
     // path (Open-Meteo, the BOM fallback, and the 502 shape) because the schema

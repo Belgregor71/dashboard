@@ -45,6 +45,8 @@ const rainOnCards = () => Boolean(globalThis.window?.CONFIG?.features?.v3RainDro
 // features.v3JourneyGlobe — an overseas memory flies in on a globe, on the same canvas. Read per call.
 const globeOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3JourneyGlobe);
 const motionOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3JourneyMotion);
+// features.v3JourneySky — the weather line between the day and the hour. Read once, at build.
+const skyOn = () => Boolean(globalThis.window?.CONFIG?.features?.v3JourneySky);
 let home = null;          // { lat, lng } to whole degrees, from the server; never a literal in src/
 let homeState = "idle";   // idle | loading | ready | none
 function loadHome() {
@@ -146,6 +148,7 @@ let yearEl = null;
 let placeEl = null;
 let whoEl = null;
 let todayEl = null;
+let skyEl = null; // features.v3JourneySky; null with the flag off
 let sampleCanvas = null;
 let glassEl = null;       // cold glass (v3ColdGlass), made on first use
 
@@ -242,7 +245,15 @@ export function buildJourney(host) {
   todayEl = document.createElement("p");
   todayEl.className = "journey__today";
 
-  rootEl.append(frames[0].el, frames[1].el, washEl, mapEl, shadeToday, memoryEl, todayEl);
+  rootEl.append(frames[0].el, frames[1].el, washEl, mapEl, shadeToday, memoryEl);
+  if (skyOn()) {
+    skyEl = document.createElement("p");
+    skyEl.className = "journey__sky";
+    skyEl.dataset.blank = "1";
+    rootEl.dataset.sky = "1"; // the wider shade (journey.css), solved over a wider corner
+    rootEl.append(skyEl);
+  }
+  rootEl.append(todayEl);
   host.append(rootEl);
   if (motionOn()) {
     clipBox = document.createElement("div");
@@ -393,8 +404,9 @@ function solveShades(frame, fit, W, H, look = null) {
     const a = requiredAlpha(best, SHADE_RGB, ink, { target: CONTRAST_MIN, coverage: cover, maxAlpha: SHADE_MAX });
     return Number.isFinite(a) ? Math.max(0.12, a) : SHADE_MAX;
   };
-  // Memory: top-right (x ≥ 1080, y < 360). Today: bottom-left (x < 840, y ≥ 720).
-  return { memory: worst(9, 15, 0, 2, "memory"), today: worst(0, 6, 6, 8, "today") };
+  // Memory: top-right (x ≥ 1080, y < 360). Today: bottom-left (x < 840, y ≥ 720), and with
+  // the weather line under the day, one cell wider and one taller.
+  return { memory: worst(9, 15, 0, 2, "memory"), today: skyEl ? worst(0, 7, 5, 8, "today") : worst(0, 6, 6, 8, "today") };
 }
 
 /* The grade layer lives INSIDE each frame, so each photograph wears the light it arrived
@@ -967,6 +979,13 @@ export function journeyDay(text) {
   if (todayEl) todayEl.textContent = text ?? "";
 }
 
+/** The weather line (v3JourneySky), painted by archive.js. Null takes it down. */
+export function journeySky(text) {
+  if (!skyEl) return;
+  skyEl.textContent = text ?? "";
+  skyEl.dataset.blank = text ? "0" : "1";
+}
+
 /**
  * Leaving depth 0, the panel going dark, teardown: no reveal and no settle may
  * run on a layer nobody can see. Jumps everything to its rest state.
@@ -1001,6 +1020,7 @@ function probe() {
     meta: memoryEl?.dataset.meta ?? null,
     mini: miniEl?.dataset.shown === "1",
     today: todayEl?.textContent || null,
+    sky: skyEl?.textContent || null,
     shades: last.shades,
     grade: frames[top]?.look ?? null,
     transition: glStage ? glStage.state() : glLoad,

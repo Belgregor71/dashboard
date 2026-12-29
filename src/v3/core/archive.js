@@ -70,7 +70,8 @@ import {
   frameParts,
   poolYears
 } from "./ground.js";
-import { buildJourney, journeyPresent, journeyDay, journeyStop } from "./journey.js";
+import { buildJourney, journeyPresent, journeyDay, journeySky, journeyStop } from "./journey.js";
+import { journeySkyLine, SKY_MAX_AGE_MS } from "./journey-sky.js";
 
 /* ⚠ Read the flag PER CALL, never at module load. ES imports hoist above the
    point where /js/config.js assigns window.CONFIG, so a module-level read is
@@ -384,6 +385,7 @@ let skyEl = null;           // "22° · partly cloudy · 14° / 25°"
    photograph already has. Null means "nothing known", which the surface says by
    saying nothing. */
 let heldSky = null;
+let heldJourneySky = { line: null, at: 0 };
 let litYear = "";
 let lastYears = [];
 let lastRect = null;
@@ -1005,7 +1007,10 @@ function paintSky() {
  * unconditionally and the flag-off path costs one function call a minute.
  */
 export function archiveDay(now = new Date()) {
-  if (journeyMode) journeyDay(dayLine(now));
+  if (journeyMode) {
+    journeyDay(dayLine(now));
+    paintJourneySky();
+  }
   if (!dayEl) return;
   dayEl.textContent = dayLine(now);
 }
@@ -1020,10 +1025,18 @@ export function archiveDay(now = new Date()) {
  * ten minutes of a blank band nobody can explain.
  *
  * @param {object|null} weather the /api/weather/now payload, as fetched
+ * @param {number} [at] when the server read it, for a reading the store replays
  */
-export function archiveSky(weather) {
+export function archiveSky(weather, at = Date.now()) {
   heldSky = skyLine(weather);
+  heldJourneySky = { line: journeySkyLine(weather), at };
   paintSky();
+  paintJourneySky();
+}
+
+/* Repainted on the hour tick too, so a feed that stops takes its line down with it. */
+function paintJourneySky() {
+  journeySky(Date.now() - heldJourneySky.at < SKY_MAX_AGE_MS ? heldJourneySky.line : null);
 }
 
 /* ── The burst ───────────────────────────────────────────────────────────────
