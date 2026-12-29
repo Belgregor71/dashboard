@@ -25,11 +25,20 @@ const LIVE_READY_POLL_MS = 500;
 // Grace period before stopping the P2P stream after the last viewer leaves,
 // so a quick client reconnect doesn't tear down a freshly started stream.
 const LIVE_STOP_GRACE_MS = 3000;
+// After a stop, the eufy integration keeps its old feed to go2rtc open for 15 s and
+// then takes down whatever is streaming, a new stream included. Measured 2026-12-30:
+// 9 of 9 streams begun inside that window were cut, 66 of 67 outside it held.
+const LIVE_RESTART_GAP_MS = 16000;
+// HA answers a start only after it has also taken a still, well after video flows.
+const LIVE_START_TIMEOUT_MS = 45000;
 
 const snapshotCache = new Map();
 const cameraStatusCache = new Map();
 const liveViewers = new Map();
 const liveStopTimers = new Map();
+const liveOn = new Set();        // cameras we have asked to stream and not yet stopped
+const liveStarts = new Map();    // camera id -> the start call still waiting on HA
+const liveStops = new Map();     // camera id -> resolves once a new start is safe
 const CAMERA_MAP = new Map(CAMERA_CONFIG.map((c) => [c.id, c]));
 
 function resolveAbsoluteUrl(pathValue, baseUrl) {
@@ -438,16 +447,37 @@ async function ensureMjpegStream(go2rtcBase, serial) {
   return name;
 }
 
+/* Not awaited by the route: the go2rtc poll decides when there is video. Skipped
+   while our own stream is up, because HA answers a second start with a bare 500. */
+async function startLivestream(camera) {
+  if (liveStarts.has(camera.id)) return;
+  const alreadyOn = liveOn.has(camera.id);
+  liveOn.add(camera.id);
+  if (alreadyOn && await isGo2rtcReceiving(camera.eufySerial)) return;
+  if (!liveOn.has(camera.id) || liveStarts.has(camera.id)) return;
+  const start = haPost("/api/services/eufy_security/start_p2p_livestream", {
+    entity_id: getCameraEntity(camera)
+  }, { timeoutMs: LIVE_START_TIMEOUT_MS })
+    .catch((err) => console.warn(`Live stream start (${camera.id}):`, err.message))
+    .then(() => { if (liveStarts.get(camera.id) === start) liveStarts.delete(camera.id); });
+  liveStarts.set(camera.id, start);
+}
+
 function scheduleLivestreamStop(camera) {
+  if (!liveOn.has(camera.id)) return;
   clearTimeout(liveStopTimers.get(camera.id));
   liveStopTimers.set(
     camera.id,
     setTimeout(() => {
       liveStopTimers.delete(camera.id);
       if ((liveViewers.get(camera.id) || 0) > 0) return;
-      haPost("/api/services/eufy_security/stop_p2p_livestream", {
+      liveOn.delete(camera.id);
+      liveStarts.delete(camera.id);
+      liveStops.set(camera.id, haPost("/api/services/eufy_security/stop_p2p_livestream", {
         entity_id: getCameraEntity(camera)
-      }).catch((err) => console.warn(`Live stream stop failed (${camera.id}):`, err.message));
+      })
+        .catch((err) => console.warn(`Live stream stop failed (${camera.id}):`, err.message))
+        .then(() => sleep(LIVE_RESTART_GAP_MS)));
     }, LIVE_STOP_GRACE_MS)
   );
 }
@@ -478,16 +508,16 @@ router.get("/api/camera/:id/live", async (req, res) => {
   });
 
   try {
-    // Ask HA to start the P2P stream; "already streaming" errors are fine —
-    // the readiness poll below decides the real outcome.
-    await haPost("/api/services/eufy_security/start_p2p_livestream", {
-      entity_id: getCameraEntity(camera)
-    }).catch((err) => console.warn(`Live stream start (${camera.id}):`, err.message));
+    // The wall shows the still photo while this waits.
+    await liveStops.get(camera.id);
+    if (clientGone) return;
+    startLivestream(camera);
 
     const deadline = Date.now() + LIVE_READY_TIMEOUT_MS;
     while (!(await isGo2rtcReceiving(serial))) {
       if (clientGone) return;
       if (Date.now() > deadline) {
+        console.warn(`Live stream (${camera.id}): no video after ${LIVE_READY_TIMEOUT_MS} ms`);
         res.status(504).json({ error: "Live stream did not start" });
         return;
       }
