@@ -77,6 +77,51 @@ test("docking ends the run, keeps its trail, and the next clean starts a new one
   expect(again.trail).toEqual([[50, 0]]);
 });
 
+// [state, completed cleans, minutes in]: the shape of a real mopping clean, 2026-12-28.
+const mopping = (rows, from = emptyTrack()) => rows.reduce(
+  (track, [state, jobs, min]) => stepTrack(track, { state, jobs, robot: [min * 200, 0], at: min * 60_000 }), from
+);
+
+test("going back to wash the mop is neither finished nor a new clean", () => {
+  const washing = mopping([["docked", 66, 0], ["cleaning", 66, 1], ["returning", 66, 20], ["docked", 66, 21]]);
+  expect(washing.state).toBe("docked");
+  expect(washing.startedAt).toBe(60_000);
+  expect(washing.endedAt).toBeNull();
+
+  const out = mopping([["cleaning", 66, 24]], washing);
+  expect(out.startedAt).toBe(60_000);                  // still the same clean
+  expect(out.trail).toHaveLength(4);                    // and the same trail
+
+  const home = mopping([["returning", 67, 40], ["docked", 67, 41]], out);
+  expect(home.endedAt).toBe(41 * 60_000);
+  expect(home.trail).toHaveLength(6);
+  expect(mopping([["cleaning", 67, 45]], home).startedAt).toBe(45 * 60_000);
+});
+
+test("a clean counted only once it is on the dock finishes then, once", () => {
+  const docked = mopping([["docked", 5, 0], ["cleaning", 5, 1], ["docked", 5, 30]]);
+  expect(docked.endedAt).toBeNull();
+  const counted = mopping([["docked", 6, 38], ["docked", 6, 39]], docked);
+  expect(counted.endedAt).toBe(38 * 60_000);
+});
+
+test("a count that drops out mid-clean does not turn a wash into a finish", () => {
+  const track = mopping([["docked", 5, 0], ["cleaning", 5, 1], ["cleaning", null, 10], ["docked", null, 12]]);
+  expect(track.state).toBe("docked");
+  expect(track.endedAt).toBeNull();
+});
+
+test("a clean that was never counted does not swallow the next day's", () => {
+  const track = mopping([["docked", 5, 0], ["cleaning", 5, 1], ["docked", 5, 30], ["cleaning", 5, 30 + 5 * 60]]);
+  expect(track.startedAt).toBe((30 + 5 * 60) * 60_000);
+  expect(track.trail).toHaveLength(1);
+});
+
+test("an error on the dock before setting out still leaves a clean that heads out", () => {
+  const track = mopping([["docked", 5, 0], ["error", 5, 1], ["cleaning", 5, 3]]);
+  expect(track.startedAt).toBe(3 * 60_000);
+});
+
 test("a robot scrubbing one spot is one point, and a long run stays bounded", () => {
   const still = run([["docked", null], ["cleaning", [0, 0]], ["cleaning", [40, 30]], ["cleaning", [90, 0]]]);
   expect(still.trail).toEqual([[0, 0]]);

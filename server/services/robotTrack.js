@@ -17,7 +17,13 @@ const MIN_STEP_MM = 150;     // a robot scrubbing one spot is one point, not six
 const MAX_POINTS = 1500;
 const OUT = new Set(["cleaning", "returning", "paused", "error"]);
 
-export const emptyTrack = () => ({ state: null, startedAt: null, endedAt: null, robot: null, dock: null, trail: [] });
+// Docked longer than this, the next clean is a new one even if the last was never counted.
+const RESUME_MS = 4 * 60 * 60_000;
+
+export const emptyTrack = () => ({
+  state: null, startedAt: null, endedAt: null, robot: null, dock: null, trail: [],
+  jobs: null, running: false, counted: false, dockedAt: null
+});
 
 /**
  * One reading folded into the run. Pure.
@@ -26,20 +32,39 @@ export const emptyTrack = () => ({ state: null, startedAt: null, endedAt: null, 
  * and an entity coming back from `unavailable`, are the server finding out what
  * is true: Home Assistant re-stamps every entity on a restart, and that is not
  * the robot leaving its dock.
+ *
+ * ON THE DOCK IS NOT FINISHED. It goes back to wash the mop or empty itself several
+ * times in one clean and is out again within minutes (measured 2026-12-30 over ten
+ * days). What tells them apart is `jobs`, its count of completed cleans: that moves
+ * when a job ends and never on a wash. With no such count, docking ends the run.
  */
-export function stepTrack(track, { state, robot = null, dock = null, at }) {
+export function stepTrack(track, { state, robot = null, dock = null, jobs = null, at }) {
   if (!state || state === "unavailable" || state === "unknown") return track;
 
   const was = track.state;
   const next = { ...track, state, robot: robot ?? track.robot, dock: dock ?? track.dock };
 
-  if (state === "cleaning" && was && !OUT.has(was)) {
-    next.startedAt = at;
-    next.endedAt = null;
-    next.trail = [];
+  if (jobs != null) {
+    if (track.running && track.jobs != null && jobs > track.jobs) next.counted = true;
+    next.jobs = jobs;
   }
-  if (state === "docked" && OUT.has(was)) next.endedAt = at;
-
+  if (state === "cleaning" && was && was !== "cleaning") {
+    const stale = !OUT.has(was) && track.dockedAt != null && at - track.dockedAt > RESUME_MS;
+    if (next.counted || stale || !track.running) {
+      next.startedAt = at;
+      next.endedAt = null;
+      next.trail = [];
+      next.counted = false;
+    }
+  }
+  // Paused or in error on the dock is not a clean under way, unless it is all this process has seen.
+  if (state === "cleaning" || state === "returning" || (!was && OUT.has(state))) next.running = true;
+  if (state === "docked" && OUT.has(was)) next.dockedAt = at;
+  if (state === "docked" && next.running && (next.counted || next.jobs == null)) {
+    next.endedAt = at;
+    next.running = false;
+    next.counted = false;
+  }
   if (robot && (OUT.has(state) || OUT.has(was))) {
     const last = next.trail.at(-1);
     if (!last || Math.hypot(robot[0] - last[0], robot[1] - last[1]) >= MIN_STEP_MM) {
@@ -59,8 +84,19 @@ export function point(pos) {
 let track = emptyTrack();
 let timer = null;
 
+/** How many cleans it has completed, or null when it cannot say. */
+async function jobCount(base, headers, entity) {
+  const id = `${entity.replace("vacuum.", "sensor.")}_total_cleanings`;
+  try {
+    const res = await fetchWithTimeout(`${base}/api/states/${id}`, { headers });
+    const n = res.ok ? Number.parseInt((await res.json()).state, 10) : NaN;
+    return Number.isFinite(n) ? n : null;
+  } catch { return null; }
+}
+
 async function sample({ base, token, entity }) {
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const jobs = await jobCount(base, headers, entity);
   const res = await fetchWithTimeout(`${base}/api/states/${entity}`, { headers });
   if (!res.ok) return;
   const { state } = await res.json();
@@ -76,7 +112,7 @@ async function sample({ base, token, entity }) {
     if (pos.ok) data = (await pos.json())?.service_response?.[entity]?.resp?.body?.data ?? null;
   }
 
-  track = stepTrack(track, { state, robot: point(data?.deebotPos), dock: point(data?.chargePos?.[0]), at: Date.now() });
+  track = stepTrack(track, { state, robot: point(data?.deebotPos), dock: point(data?.chargePos?.[0]), jobs, at: Date.now() });
 }
 
 export function startRobotTrack() {
