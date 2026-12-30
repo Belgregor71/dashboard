@@ -174,7 +174,7 @@ test("flag ON: abroad flies in on the globe, the pin lands in the lit country, t
 
   // Arrived (Brisbane → Ko Samui ≈ 63°: the bloom starts at ~2.5 s). The pin is on the glass inside
   // Thailand's box, and the bloom's origin IS the pin.
-  await expect.poll(async () => (await journey(page)).transition.globe.t ?? 0, { timeout: 8_000 }).toBeGreaterThan(2550);
+  await expect.poll(async () => (await journey(page)).transition.globe.t ?? 0, { timeout: 8_000, intervals: [50] }).toBeGreaterThan(2550);
   const g = (await journey(page)).transition.globe;
   expect(g.on, "still flying when judged").toBe(true);
   expect(g.countryBox, "Thailand must be on the near side of the globe").not.toBeNull();
@@ -203,7 +203,7 @@ test("a country with no point: the country lights, no pin, the bloom opens from 
   const { errors } = await boot(page, { on: true, pool: [at("f-1", FRANCE), at("f-2", FRANCE)] });
   await exchange(page);
   expect((await journey(page)).mode).toBe("globe");
-  await expect.poll(async () => (await journey(page)).transition.globe.t ?? 0, { timeout: 8_000 }).toBeGreaterThan(2800);
+  await expect.poll(async () => (await journey(page)).transition.globe.t ?? 0, { timeout: 8_000, intervals: [50] }).toBeGreaterThan(2800);
   const g = (await journey(page)).transition.globe;
   expect(g).toMatchObject({ on: true, pin: false });
   expect(g.countryBox).not.toBeNull();
