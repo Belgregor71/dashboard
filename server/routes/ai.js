@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { loopbackOnly } from "../middleware/security.js";
 import { reportFailure, reportSuccess } from "../services/healthService.js";
 import { houseCharacter } from "../services/character.js";
-import { keepReply, gateReply } from "../services/castLines.js";
+import { keepHouseBriefing, keepReply, gateReply } from "../services/castLines.js";
 import { logBrief } from "../services/briefLog.js";
 import { castActive, castPersona } from "./cast.js";
 
@@ -476,12 +476,13 @@ router.post("/api/ai/brief", loopbackOnly("The briefing endpoint"), async (req, 
 
   /* A cast briefing with nothing left after its claims are checked falls through
      to the ordinary one below: the house still has a briefing to give. */
-  if (castActive(body.cast) && TOPIC_ORDER_LOCKED[type]) {
+  const cast = castActive(body.cast);
+  if (cast && TOPIC_ORDER_LOCKED[type]) {
     try {
-      const castSystem = castBriefSystem(type);
+      const castSystem = castBriefSystem(type, castPersona(cast));
       const raw = await generateWithClaude(type, castSystem, prompt);
-      const summary = raw && keepReply(raw, prompt, { briefing: true });
-      if (raw) logBrief({ type, source: "claude-cast", prompt, raw, summary });
+      const summary = raw && (cast === "house" ? keepHouseBriefing(raw, prompt) : keepReply(raw, prompt, { briefing: true }));
+      if (raw) logBrief({ type, source: cast === "house" ? "claude-house" : "claude-cast", prompt, raw, summary });
       if (summary) {
         reportSuccess("ai");
         return res.json({ summary, source: "claude" });

@@ -27,7 +27,8 @@ import { prepareGoodnight } from "../../js/services/goodnight.js";
 import { voiceSnapshot, houseDigest, couldBeAssist, rememberReply } from "../../js/services/voiceSnapshot.js";
 import { learnedTimes } from "../../js/core/routineRuntime.js";
 import { speak, silence, createSpeech, setSpeakingObserver } from "../../js/core/tts.js";
-import { castOn, liveVoice } from "./cast.js";
+import { liveVoice } from "./cast.js";
+import { castAsk } from "../../js/services/castAsk.js";
 import { setPhase, setFailure, trackSpeech } from "./presence-light.js";
 import { deepen, sustain, setDepth, getDepth, DEPTH } from "./depth.js";
 import { activeSubject, clearSubject, showSubject } from "../subjects/index.js";
@@ -1037,7 +1038,8 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
     };
     // Absent unless identified, so an unidentified turn posts the same body.
     if (who) body.speaker = who;
-    if (castOn()) body.cast = true;
+    const cast = castAsk();
+    if (cast) body.cast = cast;
 
     /* The streamed path speaks each sentence as it is written, so the room
        hears the first one while the model is still on the second. */

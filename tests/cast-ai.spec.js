@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { claimFault, keepClaims, keepReply, splitLines, stripTags } from "../server/services/castLines.js";
+import { claimFault, keepClaims, keepHouseBriefing, keepReply, splitLines, stripTags } from "../server/services/castLines.js";
 import { readCastScript } from "../src/v3/core/cast.js";
 import { takeSentences } from "../server/services/voiceShape.js";
 import { prune, RETENTION_MS } from "../server/services/briefLog.js";
@@ -184,6 +184,16 @@ test.describe("reading a written briefing", () => {
   test("an ordinary briefing passes through untouched", () => {
     const plain = "A quiet one. Nothing on: it's yours.";
     expect(readCastScript(plain)).toEqual({ text: plain, lines: [] });
+  });
+
+  test("the house AI's briefing is checked line by line, and spoken whole", () => {
+    const raw = "It's 31 degrees.\nBins are red. It was 40 yesterday.\n\nIt's 35 inside.\nDentist at 3.";
+    const summary = keepHouseBriefing(raw, SOURCE);
+    expect(readCastScript(summary)).toEqual({
+      text: "It's 31 degrees. Bins are red. Dentist at 3.",
+      lines: ["It's 31 degrees.", "Bins are red.", "Dentist at 3."].map((text) => ({ voice: "house", text }))
+    });
+    expect(keepHouseBriefing("It's 35.", SOURCE)).toBeNull();
   });
 
   test("nothing stays nothing", () => {

@@ -56,11 +56,11 @@ VOICES = os.environ.get("KOKORO_VOICES", os.path.join(HERE, "models", "voices-v1
 DEFAULT_VOICE = os.environ.get("TTS_VOICE", "bf_emma")
 HOST = os.environ.get("TTS_HOST", "0.0.0.0")
 PORT = int(os.environ.get("TTS_PORT", "8880"))
-# The Kath and Kim clones live in VoiceStudio, whose desktop app pins its backend
+# The cast (Kath, Kim, the house AI) lives in VoiceStudio, whose desktop app pins its backend
 # to loopback with --host on the command line. So this server, already reachable
-# by the kiosk, forwards these two voices and nothing else. Keys are the wire
+# by the kiosk, forwards these voices and nothing else. Keys are the wire
 # names, values the VoiceStudio profile names.
-CAST_VOICES = {"kath": "Kath", "kim": "Kim"}
+CAST_VOICES = {"kath": "Kath", "kim": "Kim", "house": "House AI"}
 VOICESTUDIO_URL = os.environ.get("VOICESTUDIO_URL", "http://127.0.0.1:3900")
 # A cold clone took 18.8 s measured, so this has to outlast one.
 VOICESTUDIO_TIMEOUT_S = 30

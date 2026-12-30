@@ -280,7 +280,7 @@ router.post("/api/tts/speak", loopbackOnly("TTS"), async (req, res) => {
   // below reports to health and the house never falls back to another voice.
   const sendExcuse = () => {
     res.set("Cache-Control", "no-store");
-    res.json({ excuse: excuseClips(excuse) });
+    res.json({ excuse: excuseClips(excuse, castVoice) });
   };
   if (castVoice && !(await castLive())) { sendExcuse(); return; }
 

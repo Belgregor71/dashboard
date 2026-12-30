@@ -8,6 +8,7 @@
 import { gatherBriefingContext } from "./briefingData.js";
 import { isFuelCycleLow } from "../services/insightRules.js";
 import { MEAL_PREFIX } from "../services/mealEvent.js";
+import { castAsk } from "../services/castAsk.js";
 
 // Same rolling price map the insight engine records (attentionEngine /
 // insightEngine keep it fresh); read-only here.
@@ -183,6 +184,7 @@ export function timeLine(when = new Date()) {
 }
 
 export function buildBriefPayload(ctx) {
+  const cast = castAsk();
   return {
     type:    ctx.type,
     time:    timeLine(ctx.generatedAt),
@@ -194,7 +196,7 @@ export function buildBriefPayload(ctx) {
     fuel:    fuelText(ctx),
     news:    ctx.news.length ? ctx.news.join(" | ") : null,
     home:    homeText(ctx),
-    ...(globalThis.window?.CONFIG?.features?.v3CastVoice ? { cast: true } : {}),
+    ...(cast ? { cast } : {}),
     ...(globalThis.window?.CONFIG?.features?.v3TruthGate ? { gate: true } : {}),
   };
 }

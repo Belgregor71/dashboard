@@ -2258,6 +2258,13 @@ window.CONFIG = {
     // Rollback: -> false, with a cache-bypass reload for the build.
     v3CastVoice: true,
 
+    // Who the cast is: off, Kath and Kim; on, the house AI, one voice, from the
+    // same clips folder (src/js/services/castAsk.js). Needs v3CastVoice too, and
+    // on the server persona-house.txt, wall-house.txt and its clips in data/cast/.
+    // The PC's speech server must know the "house" voice (tts_server.py).
+    // Rollback: -> false, with a cache-bypass reload for the build.
+    v3HouseAiVoice: false,
+
     // ── The camera plan (src/v3/subjects/camera-plan.js) ───────────────────
     // On: asking for a camera dives from the illustrated house plan onto what
     // that camera sees, and a doorbell or side gate alert gets a small corner

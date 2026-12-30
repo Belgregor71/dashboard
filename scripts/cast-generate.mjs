@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/* Compile data/cast/script.txt into lines.json, then render clips through the
+/* Compile data/cast/script.txt (Kath and Kim) and script-house.txt (the house
+   AI, if there is one) into lines.json, then render clips through the
    PC's speech server, which hands kath and kim to VoiceStudio. Only new or
    changed lines are rendered.
 
@@ -60,7 +61,7 @@ export function parseScript(text) {
     if (!event) throw new Error(`line ${index + 1}: no event yet`);
     block ??= { floor: false, lines: [] };
     if (line === "[floor]") { block.floor = true; continue; }
-    const match = /^(kath|kim)(!|:)\s*(.+)$/.exec(line);
+    const match = /^(kath|kim|house)(!|:)\s*(.+)$/.exec(line);
     if (!match) throw new Error(`line ${index + 1}: cannot read "${line}"`);
     block.lines.push({ speaker: match[1], text: match[3], ...(match[2] === "!" ? { plain: true } : {}) });
   }
@@ -112,7 +113,10 @@ async function main() {
   mkdirSync(clips, { recursive: true });
   const manifestFile = path.join(DIR, "manifest.json");
   const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, "utf8")) : {};
-  const exchanges = parseScript(readFileSync(path.join(DIR, "script.txt"), "utf8"));
+  const exchanges = ["script.txt", "script-house.txt"]
+    .map((name) => path.join(DIR, name))
+    .filter((file) => existsSync(file))
+    .flatMap((file) => parseScript(readFileSync(file, "utf8")));
   writeFileSync(path.join(DIR, "lines.json"), JSON.stringify({ exchanges }, null, 2));
   console.log(`[cast] ${exchanges.length} exchanges, ${exchanges.reduce((n, x) => n + x.lines.length, 0)} lines`);
 

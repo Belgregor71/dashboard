@@ -26,7 +26,7 @@ import { createSoundDetector } from "../services/soundPresence.js";
 import { createCameraDetector } from "../services/cameraPresence.js";
 import { toolDefs, entityRoster, planCall } from "../services/voiceTools.js";
 import { houseCharacter, characterEnabled } from "../services/character.js";
-import { MAX_REPLY_SENTENCES, keepClaims, keepReply, splitLines, stripTags } from "../services/castLines.js";
+import { MAX_REPLY_SENTENCES, gateReply, keepClaims, keepReply, splitLines, stripTags } from "../services/castLines.js";
 import { castActive, castPersona } from "./cast.js";
 import { recordExchange } from "../services/conversationLog.js";
 import { openItems, resolvedItems } from "../services/unresolved.js";
@@ -428,7 +428,7 @@ router.post("/api/voice/converse", loopbackOnly("The converse endpoint"), async 
 
   // S7: null unless HOUSE_TODAY=1 and the house has watched some of today.
   const cast = castActive(req.body?.cast);
-  const system = converseSystem(text, tools, req.body?.house, claims, houseClaims, todayClaims(), speaker, cast ? castPersona() : null);
+  const system = converseSystem(text, tools, req.body?.house, claims, houseClaims, todayClaims(), speaker, cast ? castPersona(cast) : null);
   const known = `${system}\n${text}`;
 
   /* Episodic memory, recorded HERE rather than from the page.
@@ -483,7 +483,7 @@ router.post("/api/voice/converse", loopbackOnly("The converse endpoint"), async 
        each is checked as it arrives: once a sentence is in the air, it has been
        said. takeSentences merges short sentences, so one chunk can hold two
        speakers, and `speaker` carries across chunks for a line that continues. */
-    let speaker = "kath";
+    let speaker = cast === "house" ? "house" : "kath";
     const say = (chunk) => {
       if (!cast) {
         spoken.push(chunk);
@@ -529,7 +529,8 @@ router.post("/api/voice/converse", loopbackOnly("The converse endpoint"), async 
   try {
     const raw = await converseWithClaude(messages, system, tools, null, noteToolError, isOpen);
     if (!open) return;
-    const checked = cast && raw ? keepReply(raw, known, { toolRan: tools.length > 0 }) : raw;
+    const checks = { toolRan: tools.length > 0 };
+    const checked = cast === "house" ? gateReply(raw, known, true, checks) : cast && raw ? keepReply(raw, known, checks) : raw;
     const reply = cast && checked ? stripTags(checked) : checked;
     if (reply) {
       reportSuccess("ai");

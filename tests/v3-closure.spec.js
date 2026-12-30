@@ -129,6 +129,7 @@ const SHARED_BOTH = [
      two pure functions from V3 would have dragged the whole incumbent
      screensaver into V3's bundle. The shared half moved here; each surface
      keeps its own ending. */
+  "js/services/castAsk.js",
   "js/services/goodnight.js",
   "js/services/homeAssistant/client.js",
   "js/services/homeAssistant/entityFeed.js",

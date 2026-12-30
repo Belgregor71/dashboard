@@ -96,7 +96,7 @@ happened; a glance at the wall did.
   half. This is the single most common place a session ends in a live defect: a flip has
   made the house invent a bin time, and a poisoned cache once blanked the whole wall.
   Record both the flip and the rollback proof in the session memory entry.
-- Flags live in `src/js/config.js` under `features:` (92 flags), copied to
+- Flags live in `src/js/config.js` under `features:` (121 flags), copied to
   `static/js/config.js` on every build. That file is **tracked and shipped in the
   public bundle** — never put a secret or an address in it.
 - ⛔ **Every flag must be a lever on the wall.** `tests/flag-surface.spec.js` derives
@@ -331,6 +331,10 @@ When debugging camera/doorbell staleness, check config sources (preferredSnapsho
 - The kiosk reaches the clones through `tools/voice-pc/tts_server.py` on 8880, which
   forwards `kath` and `kim` to VoiceStudio over loopback. Its desktop app hard-codes
   `--host 127.0.0.1`, so `OMNIVOICE_BIND_HOST` does nothing.
+- **The house AI is a second cast in the same folder**, one voice (`house`), chosen by
+  `v3HouseAiVoice` (default off = Kath and Kim) through `src/js/services/castAsk.js`. Its
+  private files are `script-house.txt`, `persona-house.txt` and `wall-house.txt`; the
+  generator renders both scripts. A cast is only ever offered its own lines (`castOf`).
 - ⛔ `claimFault` in `server/services/castLines.js` is why the persona may be
   "uninformed": a number, day or action the model was not given is dropped before it
   is said. Do not weaken it to keep a joke. Unit tests could not find the spelled-out

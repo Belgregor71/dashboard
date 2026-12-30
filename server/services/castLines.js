@@ -140,5 +140,14 @@ export function keepReply(text, source, options = {}) {
   return lines.map((line) => `${line.speaker === "kim" ? "Kim" : "Kath"}: ${line.text}`).join("\n");
 }
 
+/** The house AI's briefing, checked. It writes no tags, being one voice, so each
+ *  line gets one here and the page speaks them as it does the pair's. */
+export function keepHouseBriefing(text, source) {
+  const lines = String(text ?? "").split(/\n+/)
+    .map((line) => keepClaims(line, source, { briefing: true }))
+    .filter(Boolean);
+  return lines.length ? lines.map((line) => `House: ${line}`).join("\n") : null;
+}
+
 /** The words alone, for the wall, for history and for memory. */
 export const stripTags = (text) => splitLines(text).map((line) => line.text).join(" ");

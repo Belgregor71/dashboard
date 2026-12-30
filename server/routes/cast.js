@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   THE CAST — two voices, preloaded.
+   THE CAST — preloaded voices: Kath and Kim, or the house AI on its own.
 
    The script and its audio live in data/cast/, gitignored: the repo is public
    and neither belongs in it. This file is mechanism only.
@@ -22,7 +22,15 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loopbackOnly } from "../middleware/security.js";
 
-const SPEAKERS = new Set(["kath", "kim"]);
+const SPEAKERS = new Set(["kath", "kim", "house"]);
+/* Which cast a speaker belongs to. Both live in the same script and clips, and
+   one is never offered while the other has the wall. */
+const castOf = (speaker) => (speaker === "house" ? "house" : "duo");
+const asCast = (asked) => (asked === "house" ? "house" : "duo");
+const FILES = {
+  duo: { persona: "persona.txt", wall: "wall.txt" },
+  house: { persona: "persona-house.txt", wall: "wall-house.txt" }
+};
 const CLIP_RE = /^[a-z0-9-]+\.wav$/;
 const UNKNOWN_DOOR_RE = /^door:[a-z_]+:unknown$/;
 
@@ -82,8 +90,10 @@ function readVetoes() {
 
 /** Offerable now: a veto removes a line, but a floor line can never be vetoed,
  *  so the owner cannot silence a door by accident. */
-export function poolFor(exchanges, event, vetoes) {
-  return exchanges.filter((exchange) => exchange.event === event && (exchange.floor || !vetoes.has(exchange.id)));
+export function poolFor(exchanges, event, vetoes, cast = "duo") {
+  return exchanges.filter((exchange) => exchange.event === event
+    && castOf(exchange.lines[0]?.speaker) === cast
+    && (exchange.floor || !vetoes.has(exchange.id)));
 }
 
 /* Every line once before any line twice, per event. In memory: a restart just
@@ -132,16 +142,19 @@ async function probe() {
 }
 
 /** The private persona block, or "" when there is none. */
-export function castPersona() {
+export function castPersona(cast = "duo") {
   try {
-    return readFileSync(path.join(castDir(), "persona.txt"), "utf8").trim();
+    return readFileSync(path.join(castDir(), FILES[cast].persona), "utf8").trim();
   } catch {
     return "";
   }
 }
 
-/** An AI lane speaks as the cast only when the page asks and the server can. */
-export const castActive = (asked) => asked === true && castEnabled() && Boolean(castPersona());
+/** Which cast an AI lane speaks as, or null: only when the page asks and the server can. */
+export function castActive(asked) {
+  if (asked !== true && asked !== "house") return null;
+  return castEnabled() && castPersona(asCast(asked)) ? asCast(asked) : null;
+}
 
 /** The voice to synthesise with, or null for the ordinary house voice. */
 export function castVoiceFor(voice) {
@@ -160,12 +173,13 @@ export async function castLive() {
 
 /** What to play instead of a live line, as clip urls. A speaker with its own
  *  pool keeps its fact: a door or a timer is never just an excuse. */
-export function excuseClips(author) {
+export function excuseClips(author, voice) {
+  const cast = castOf(voice);
   const vetoes = readVetoes();
   const exchanges = loadExchanges();
-  const own = poolFor(exchanges, `excuse:${author}`, vetoes);
+  const own = poolFor(exchanges, `excuse:${author}`, vetoes, cast);
   const event = own.length ? `excuse:${author}` : "excuse:live";
-  const pool = own.length ? own : poolFor(exchanges, event, vetoes);
+  const pool = own.length ? own : poolFor(exchanges, event, vetoes, cast);
   if (pool.length === 0) return [];
   const exchange = drawFrom(pool, event);
   return exchange.lines.map((_, index) => `/api/cast/clip/${clipName(exchange.id, index)}`);
@@ -194,10 +208,10 @@ export function parseWall(text) {
   return lines;
 }
 
-router.get("/api/cast/wall", loopbackOnly("The cast"), (_req, res) => {
+router.get("/api/cast/wall", loopbackOnly("The cast"), (req, res) => {
   if (!castEnabled()) { res.json({ lines: {} }); return; }
   try {
-    res.json({ lines: parseWall(readFileSync(path.join(castDir(), "wall.txt"), "utf8")) });
+    res.json({ lines: parseWall(readFileSync(path.join(castDir(), FILES[asCast(req.query.cast)].wall), "utf8")) });
   } catch {
     res.json({ lines: {} });
   }
@@ -208,7 +222,7 @@ router.post("/api/cast/pick", loopbackOnly("The cast"), (req, res) => {
   if (typeof event !== "string" || !event) { res.status(400).json({ error: "event is required" }); return; }
   if (!castEnabled()) { res.json({ exchange: null }); return; }
 
-  const pool = poolFor(loadExchanges(), event, readVetoes());
+  const pool = poolFor(loadExchanges(), event, readVetoes(), asCast(req.body.cast));
   if (pool.length === 0) { res.json({ exchange: null }); return; }
 
   const exchange = drawFrom(pool, event);

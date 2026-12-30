@@ -3,8 +3,11 @@ import { bootV3 } from "./fixtures/v3boot.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { __resetBags, castVoiceFor, clipName, drawFrom, exchangeFault, excuseClips, parseWall, poolFor } from "../server/routes/cast.js";
+import http from "node:http";
+import express from "express";
+import { __resetBags, castActive, castPersona, castVoiceFor, clipName, drawFrom, exchangeFault, excuseClips, parseWall, poolFor } from "../server/routes/cast.js";
 import { clipFault, parseScript, wavStats } from "../scripts/cast-generate.mjs";
+import { castAsk } from "../src/js/services/castAsk.js";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    THE CAST — Kath and Kim from preloaded clips. Every line here is invented: the
@@ -134,6 +137,83 @@ test.describe("when the clones are out of reach", () => {
   });
 });
 
+/* The house AI shares the pair's script file and clips folder, so what keeps the
+   two apart is the filter, and every lane has to pass through it. */
+test.describe("two casts, one folder", () => {
+  const saved = {};
+  let dir; let app;
+  const ask = async (route, body) => {
+    const res = await fetch(`http://127.0.0.1:${app.address().port}${route}`, body && {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+    return res.json();
+  };
+
+  test.beforeAll(async () => {
+    saved.dir = process.env.CAST_DIR;
+    saved.on = process.env.HOUSE_CAST_ENABLED;
+    dir = mkdtempSync(path.join(tmpdir(), "cast-two-"));
+    mkdirSync(path.join(dir, "clips"));
+    const exchanges = [
+      { id: "pair-bins", event: "bins:eve", lines: [line("kath", "Bins."), line("kim", "No.")] },
+      { id: "house-bins", event: "bins:eve", lines: [line("house", "Bins.")] },
+      { id: "house-only", event: "weather:hot", lines: [line("house", "Hot.")] },
+      { id: "pair-live", event: "excuse:live", lines: [line("kim", "One.")] },
+      { id: "house-live", event: "excuse:live", lines: [line("house", "One.")] }
+    ];
+    for (const x of exchanges) x.lines.forEach((_, i) => writeFileSync(path.join(dir, "clips", clipName(x.id, i)), "x"));
+    writeFileSync(path.join(dir, "lines.json"), JSON.stringify({ exchanges }));
+    writeFileSync(path.join(dir, "persona.txt"), "PAIR");
+    writeFileSync(path.join(dir, "wall.txt"), "Plain. => Pair.");
+    writeFileSync(path.join(dir, "wall-house.txt"), "Plain. => House.");
+    process.env.CAST_DIR = dir;
+    process.env.HOUSE_CAST_ENABLED = "1";
+    __resetBags();
+    const { default: router } = await import("../server/routes/cast.js");
+    const web = express();
+    web.use(express.json());
+    web.use(router);
+    app = http.createServer(web);
+    await new Promise((resolve) => app.listen(0, "127.0.0.1", resolve));
+  });
+  test.afterAll(async () => {
+    for (const [key, value] of [["CAST_DIR", saved.dir], ["HOUSE_CAST_ENABLED", saved.on]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    await new Promise((resolve) => app.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("each cast only ever draws its own lines", async () => {
+    for (let i = 0; i < 6; i++) {
+      expect((await ask("/api/cast/pick", { event: "bins:eve", cast: "house" })).exchange.id).toBe("house-bins");
+      expect((await ask("/api/cast/pick", { event: "bins:eve" })).exchange.id).toBe("pair-bins");
+    }
+    expect((await ask("/api/cast/pick", { event: "weather:hot" })).exchange).toBeNull();
+  });
+
+  test("an excuse comes from whoever was asked to speak", () => {
+    for (let i = 0; i < 4; i++) {
+      expect(excuseClips("voice", "house")).toEqual(["/api/cast/clip/house-live-0.wav"]);
+      expect(excuseClips("voice", "kim")).toEqual(["/api/cast/clip/pair-live-0.wav"]);
+    }
+  });
+
+  test("the wall's words follow the cast", async () => {
+    expect((await ask("/api/cast/wall")).lines).toEqual({ "Plain.": "Pair." });
+    expect((await ask("/api/cast/wall?cast=house")).lines).toEqual({ "Plain.": "House." });
+  });
+
+  test("a cast with no persona on the box is not active, and never borrows the other's", () => {
+    expect(castActive(true)).toBe("duo");
+    expect(castActive("house")).toBeNull();
+    writeFileSync(path.join(dir, "persona-house.txt"), "HOUSE");
+    expect(castActive("house")).toBe("house");
+    expect(castPersona("house")).toBe("HOUSE");
+    for (const asked of [undefined, false, "duo", "../x", 1]) expect(castActive(asked)).toBeNull();
+  });
+});
+
 test.describe("the script format", () => {
   const SCRIPT = [
     "# a note",
@@ -203,6 +283,7 @@ let cast;
 let reply = null;
 let excuse = null;
 const posted = [];
+const picks = [];
 const saved = {};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const audioFor = (name) => audios.filter((a) => a.name === name).at(-1);
@@ -220,7 +301,10 @@ test.describe("an exchange holds the room for its whole length", () => {
     saved.revoke = URL.revokeObjectURL;
     globalThis.window = { CONFIG: { features: { v3Arbiter: true } } };
     globalThis.fetch = (url, opts) => {
-      if (url === "/api/cast/pick") return Promise.resolve({ ok: true, json: async () => ({ exchange: reply }) });
+      if (url === "/api/cast/pick") {
+        picks.push(JSON.parse(opts.body));
+        return Promise.resolve({ ok: true, json: async () => ({ exchange: reply }) });
+      }
       if (opts?.body) posted.push(JSON.parse(opts.body));
       if (opts?.body && excuse) {
         return Promise.resolve({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ excuse }) });
@@ -257,6 +341,7 @@ test.describe("an exchange holds the room for its whole length", () => {
     audios.length = 0;
     speaking.length = 0;
     posted.length = 0;
+    picks.length = 0;
     excuse = null;
     reply = { id: "x", clips: [A, B] };
   });
@@ -429,6 +514,60 @@ test.describe("an exchange holds the room for its whole length", () => {
     globalThis.window.CONFIG.features.v3CastVoice = true;
     expect(["kath", "kim"]).toContain(cast.liveVoice().voice);
     globalThis.window.CONFIG.features.v3CastVoice = false;
+  });
+
+  test.describe("the house AI (v3HouseAiVoice)", () => {
+    const features = () => globalThis.window.CONFIG.features;
+    test.beforeEach(() => {
+      test.skip(cast.memorialDay(), "the cast stands down today, by design");
+      features().v3CastVoice = true;
+      features().v3HouseAiVoice = true;
+    });
+    test.afterEach(() => {
+      tts.setSpeechRouter(null);
+      features().v3CastVoice = false;
+      features().v3HouseAiVoice = false;
+    });
+
+    test("every live line is the house's, and nobody has a jab at it", async () => {
+      const random = Math.random;
+      Math.random = () => 0;   // a certain jab, were it the pair
+      try {
+        reply = null;
+        cast.initCast();
+        tts.speak("Not in the script.", { author: "voice" });
+        await wait(10);
+        expect(played).toEqual(["Not in the script."]);
+        expect(posted.at(-1).voice).toBe("house");
+        expect(cast.liveVoice().voice).toBe("house");
+        // One question, in its own name, and no second one asking for a jab.
+        expect(picks).toEqual([{ event: "line:Not in the script.", cast: "house" }]);
+        features().v3HouseAiVoice = false;
+        await cast.pickCast("bins:eve");
+        expect(picks.at(-1)).toEqual({ event: "bins:eve" });
+      } finally {
+        Math.random = random;
+      }
+    });
+
+    test("it is only in the cast when the cast is on", () => {
+      expect(castAsk()).toBe("house");
+      features().v3HouseAiVoice = false;
+      expect(castAsk()).toBe(true);
+      features().v3HouseAiVoice = true;
+      features().v3CastVoice = false;
+      expect(castAsk()).toBeNull();
+    });
+
+    test("no cast is asked for on a memorial day, whoever is in it", () => {
+      for (const day of [new Date(2027, 3, 25, 9), new Date(2027, 10, 11, 9)]) {
+        expect(castAsk(day)).toBeNull();
+        features().v3HouseAiVoice = false;
+        expect(castAsk(day)).toBeNull();
+        features().v3HouseAiVoice = true;
+      }
+      expect(castAsk(new Date(2027, 3, 24, 9))).toBe("house");
+    });
   });
 
   test("a name becomes its own pool, and no name is the unknown one", () => {

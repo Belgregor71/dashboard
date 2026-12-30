@@ -6,26 +6,21 @@
    house transcribe its own second line. The queue holds one mic gate, one
    arbiter claim and one barge-in across the whole exchange.
 
-   Flag `v3CastVoice`, read per call. server/routes/cast.js holds the script.
+   Flag `v3CastVoice`, read per call; `v3HouseAiVoice` picks who is in it. server/routes/cast.js holds the script.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { createSpeech, setSpeechRouter } from "../../js/core/tts.js";
+import { castAsk } from "../../js/services/castAsk.js";
+
+export { memorialDay } from "../../js/services/castAsk.js";
 
 const PICK_TIMEOUT_MS = 1500;
 /* Set by ear on the wall: the clones master noticeably louder than Kokoro. */
 const CAST_VOLUME = 0.9;
 const JAB_CHANCE = 0.35;
 
-/* Anzac Day and Remembrance Day: the whole cast stands down and the plain house
-   voice speaks, whatever the lane. The owner's rule, not a flag. */
-export function memorialDay(now = new Date()) {
-  const [month, date] = [now.getMonth(), now.getDate()];
-  return (month === 3 && date === 25) || (month === 10 && date === 11);
-}
-
-export function castOn(now = new Date()) {
-  return Boolean(window.CONFIG?.features?.v3CastVoice) && !memorialDay(now);
-}
+export const castOn = (now) => castAsk(now) !== null;
+const houseAi = () => castAsk() === "house";
 
 /** An exchange for this event, or null. Never throws: a caller's fallback is
  *  the door still being announced. */
@@ -34,7 +29,7 @@ export async function pickCast(event) {
     const res = await fetch("/api/cast/pick", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event }),
+      body: JSON.stringify({ event, ...(houseAi() && { cast: "house" }) }),
       signal: AbortSignal.timeout(PICK_TIMEOUT_MS)
     });
     if (!res.ok) return null;
@@ -56,8 +51,8 @@ export async function speakCast(event, { author = null, onAudio = null } = {}) {
   return true;
 }
 
-/** Whoever reads a live line is chosen at random, one voice per reply. */
-export const castVoice = (random = Math.random) => (random() < 0.5 ? "kath" : "kim");
+/** The house AI, or one of the pair chosen at random, one voice per reply. */
+export const castVoice = (random = Math.random) => (houseAi() ? "house" : random() < 0.5 ? "kath" : "kim");
 
 /* The owner's limit for a spoken exchange. The wall keeps the whole briefing. */
 const MAX_BRIEFING_LINES = 4;
@@ -67,7 +62,7 @@ const MAX_BRIEFING_LINES = 4;
 export function readCastScript(summary) {
   const lines = [];
   for (const raw of String(summary).split("\n")) {
-    const match = /^(kath|kim):\s*(.+)$/i.exec(raw.trim());
+    const match = /^(kath|kim|house):\s*(.+)$/i.exec(raw.trim());
     if (!match) return { text: summary, lines: [] };
     lines.push({ voice: match[1].toLowerCase(), text: match[2] });
   }
@@ -89,12 +84,13 @@ export function liveVoice() {
 }
 
 /** The fact in the clone's voice, word for word, so it cannot come out wrong.
- *  The character arrives afterwards: sometimes the other one has a jab at it. */
+ *  The character arrives afterwards: sometimes the other one has a jab at it.
+ *  The house AI is on its own, so nobody does. */
 async function speakLive(text, { author, onAudio }) {
   const voice = castVoice();
   const queue = createSpeech({ author, onAudio, voice, volume: CAST_VOLUME });
   queue.push(text);
-  if (author === "voice" && Math.random() < JAB_CHANCE) {
+  if (author === "voice" && voice !== "house" && Math.random() < JAB_CHANCE) {
     const jab = await pickCast(`jab:${voice === "kath" ? "kim" : "kath"}`);
     for (const clip of jab?.clips ?? []) queue.push({ clip });
   }
@@ -109,7 +105,7 @@ let wall = {};
 
 async function loadWall() {
   try {
-    const res = await fetch("/api/cast/wall");
+    const res = await fetch(`/api/cast/wall${houseAi() ? "?cast=house" : ""}`);
     if (res.ok) wall = (await res.json()).lines ?? {};
   } catch {
     /* the wall keeps its own words */
