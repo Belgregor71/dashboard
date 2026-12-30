@@ -2262,8 +2262,10 @@ window.CONFIG = {
     // same clips folder (src/js/services/castAsk.js). Needs v3CastVoice too, and
     // on the server persona-house.txt, wall-house.txt and its clips in data/cast/.
     // The PC's speech server must know the "house" voice (tts_server.py).
+    // Deployed OFF d8eb1f9: clips checked by transcript, live eval read, emergencies
+    // fixed first (cc0b95d). FLIPPED ON 2026-12-30 at the owner's ask.
     // Rollback: -> false, with a cache-bypass reload for the build.
-    v3HouseAiVoice: false,
+    v3HouseAiVoice: true,
 
     // ── The camera plan (src/v3/subjects/camera-plan.js) ───────────────────
     // On: asking for a camera dives from the illustrated house plan onto what
