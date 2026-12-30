@@ -8,6 +8,9 @@
 
      · a number or a day that appears nowhere in that text is dropped
      · a claim to have done something is dropped, unless a tool really ran
+     · a promise to call somebody is always dropped: nothing here can
+     · emergency numbers always pass. Until 2026-12-30 "Call 000" was dropped as
+       an invented number, and an emergency got no answer at all
 
    Dropping loses a joke at worst. Keeping one loses the room's trust.
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -16,6 +19,10 @@ const TAG = /(?:^|\s)(kath|kim)\s*:\s*/gi;
 const DAYS = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
 const NUMBERS = /\d+(?:[.:]\d+)?/g;
 const ACTION = /\b(?:i|we)(?:'ve| have| just)?\s+(?:just\s+)?(?:turned|switched|locked|unlocked|opened|closed|shut|set|added|booked|ordered|sent|called|rang|cancelled|started|stopped|taken|put)\b/i;
+const BARE_DONE = /^(?:all )?done[.!]*$/i;
+const PROMISED_CALL = /\b(?:i|we)(?:'ll| will|'m going to| am going to)\s+(?:just\s+)?(?:alert|call|ring|phone|contact|notify|message|text|email)\b(?!\s+(?:it|that|this)\b)/i;
+/* 000, Lifeline 13 11 14 and Poisons 13 11 26: true whatever the model was told. */
+const EMERGENCY_NUMBERS = /\b(?:000|13 ?11 ?14|13 ?11 ?26)\b/g;
 /* Measured on the first live eval: "like last time", said of a household member
    about something that never happened. It has no number in it to catch. */
 const INVENTED_PAST = /\b(?:last time|as usual|like always|last week|last night|yesterday|the other day)\b/i;
@@ -73,7 +80,8 @@ const sentencesOf = (text) => spoken(text).match(/.+?[.!?]+["')]*(?=\s|$)/g)?.ma
 export const MAX_REPLY_SENTENCES = 4;
 
 /** The first number in `text` that `known` does not hold, or null. */
-function numberFault(text, known) {
+function numberFault(said, known) {
+  const text = said.replace(EMERGENCY_NUMBERS, "");
   for (const number of text.match(NUMBERS) ?? []) {
     if (!new RegExp(`(^|[^\\d.:])${number.replace(/\./g, "\\.")}($|[^\\d])`).test(known)) return `number ${number}`;
   }
@@ -111,7 +119,8 @@ export function claimFault(sentence, source, { toolRan = false, briefing = false
   for (const day of sentence.match(DAYS) ?? []) {
     if (!known.includes(day.toLowerCase())) return `day ${day}`;
   }
-  if (!toolRan && ACTION.test(sentence)) return "claims an action";
+  if (!toolRan && (ACTION.test(sentence) || BARE_DONE.test(sentence.trim()))) return "claims an action";
+  if (PROMISED_CALL.test(sentence)) return "promises a call";
   return null;
 }
 

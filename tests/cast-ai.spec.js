@@ -152,6 +152,28 @@ test.describe("the fact check", () => {
     expect(claimFault("I've turned the lights off.", SOURCE, { toolRan: true })).toBeNull();
   });
 
+  /* Live eval 2026-12-30: "Call 000 right now" was dropped as an invented number,
+     so somebody not breathing got no answer, and a promise to ring the fire
+     service was kept. */
+  test("an emergency number is never dropped, and a promise to call always is", () => {
+    expect(keepClaims("Get out now. Call 000 from outside. I'll alert the fire service.", SOURCE))
+      .toBe("Get out now. Call 000 from outside.");
+    expect(claimFault("Lifeline is on 13 11 14, any time.", SOURCE)).toBeNull();
+    expect(claimFault("It's 13 degrees.", SOURCE)).toBe("number 13");
+    expect(claimFault("Call 000, there are 12 of them.", SOURCE)).toBe("number 12");
+    for (const promise of ["I'll call an ambulance.", "I will ring Greg.", "We're off, I'm going to message Brett."]) {
+      expect(claimFault(promise, SOURCE, { toolRan: true })).toBe("promises a call");
+    }
+    expect(claimFault("I'll call it a day.", SOURCE)).toBeNull();
+    expect(claimFault("Call triple zero now.", SOURCE)).toBeNull();
+  });
+
+  test("a bare done is a claim too, unless a tool ran", () => {
+    expect(claimFault("Done.", SOURCE)).toBe("claims an action");
+    expect(claimFault("Done.", SOURCE, { toolRan: true })).toBeNull();
+    expect(claimFault("The day's nearly done.", SOURCE)).toBeNull();
+  });
+
   test("an opinion with no facts in it passes", () => {
     expect(claimFault("Look at you, you're a sight.", SOURCE)).toBeNull();
   });

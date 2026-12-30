@@ -5,6 +5,7 @@ import {
   buildConverseSystem,
   todayLine,
   HOUSE_TIME_ZONE,
+  EMERGENCY_LINE,
   GRIEF_LINE,
   SPEAKER_UNKNOWN_LINE,
   NO_WRITES_LINE,
@@ -173,6 +174,13 @@ test.describe("todayLine — the concierge has to know what day it is", () => {
 // The house voice is deliberately loud, and the knowledge base now names real
 // deaths including two children. This pins the wording and that it survives
 // composition; whether the model actually obeys it is proved live, not here.
+test("whoever is speaking, an emergency drops the act and says triple zero", () => {
+  expect(EMERGENCY_LINE).toMatch(/triple zero/);
+  expect(EMERGENCY_LINE).toMatch(/cannot call/);
+  const persona = converseSystem("help", [], null, null, null, null, null, "A PERSONA");
+  for (const system of [converseSystem("help", []), persona]) expect(system).toContain(EMERGENCY_LINE);
+});
+
 test.describe("GRIEF_LINE — the comedy stops at a death", () => {
   test("instructs plainness, and scopes it to part of the answer", () => {
     expect(GRIEF_LINE).toMatch(/has died/i);

@@ -16,6 +16,7 @@ import {
   takeSentences,
   todayLine,
   GRIEF_LINE,
+  EMERGENCY_LINE,
   SPEAKER_UNKNOWN_LINE,
   NO_WRITES_LINE,
   knownSpeaker,
@@ -82,6 +83,7 @@ const CONVERSE_BASE = [
   "You are the voice of an Australian family's home, answering a spoken question on their wall dashboard. Your reply is read aloud.",
   VOICE_REGISTER,
   GRIEF_LINE,
+  EMERGENCY_LINE,
   SPEAKER_UNKNOWN_LINE,
   NO_WRITES_LINE,
   "Answer in 1-2 short sentences of plain prose — no markdown, no lists, no follow-up questions unless one is genuinely needed.",
@@ -104,6 +106,7 @@ const CONVERSE_BASE = [
 const CHARACTER_BASE = [
   houseCharacter(),
   GRIEF_LINE,
+  EMERGENCY_LINE,
   SPEAKER_UNKNOWN_LINE,
   NO_WRITES_LINE,
   "Your reply is spoken aloud, so keep it to 1-2 short sentences of plain prose — no markdown, no lists, no follow-up question unless you genuinely need one to answer.",
@@ -166,7 +169,7 @@ export function converseSystem(text, tools, digest = null, claims = null, houseC
   // With the character off this is the pre-2026-08-15 prompt byte for byte,
   // which is the rollback path and the property tests/voice.spec.js asserts.
   const base = persona
-    ? [persona, GRIEF_LINE, SPEAKER_UNKNOWN_LINE, NO_WRITES_LINE]
+    ? [persona, GRIEF_LINE, EMERGENCY_LINE, SPEAKER_UNKNOWN_LINE, NO_WRITES_LINE]
     : characterEnabled() ? CHARACTER_BASE : CONVERSE_BASE;
   /* Speaker ID: the unknown-speaker line is SWAPPED, never joined by a second
      line — a prompt saying both "you cannot tell" and "this is Greg" leaves the
