@@ -609,18 +609,20 @@ test("ON: the door plays both clips in order and never reaches the old voice", a
   expect(pageErrors).toEqual([]);
 });
 
-test("ON: a plain line on a real boot goes out in a clone", async ({ page }) => {
-  await page.clock.install({ time: MIDDAY });
-  const posted = [];
-  page.on("request", (req) => {
-    if (new URL(req.url()).pathname === "/api/tts/speak") posted.push(req.postDataJSON());
+for (const [who, house, voices] of [["Kath or Kim", false, ["kath", "kim"]], ["the house AI", true, ["house"]]]) {
+  test(`ON: a plain line on a real boot goes out in a clone — ${who}`, async ({ page }) => {
+    await page.clock.install({ time: MIDDAY });
+    const posted = [];
+    page.on("request", (req) => {
+      if (new URL(req.url()).pathname === "/api/tts/speak") posted.push(req.postDataJSON());
+    });
+    await bootV3(page, { "/api/cast/pick": { exchange: null } }, { features: { v3CastVoice: true, v3HouseAiVoice: house } });
+    await page.waitForFunction(() => typeof window.__v3Transcript === "function");
+    await page.evaluate(() => window.__v3Transcript("what time is it"));
+    await expect.poll(() => posted.length).toBeGreaterThan(0);
+    expect(voices).toContain(posted[0].voice);
   });
-  await bootV3(page, { "/api/cast/pick": { exchange: null } }, { features: { v3CastVoice: true } });
-  await page.waitForFunction(() => typeof window.__v3Transcript === "function");
-  await page.evaluate(() => window.__v3Transcript("what time is it"));
-  await expect.poll(() => posted.length).toBeGreaterThan(0);
-  expect(["kath", "kim"]).toContain(posted[0].voice);
-});
+}
 
 test("OFF: a plain line on a real boot carries no voice at all", async ({ page }) => {
   await page.clock.install({ time: MIDDAY });

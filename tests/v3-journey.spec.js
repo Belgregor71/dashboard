@@ -279,7 +279,11 @@ test("abroad: the map, a point, then the photograph and a mini map that stays", 
   const errors = await boot(page, { pool: [at("dark-1", SAMUI), at("dark-2", SAMUI)] });
   await firstUp(page);
   await next(page);
-  await expect.poll(async () => (await journey(page)).reveal, { timeout: 5_000 }).toBe("map");
+  // The old memory's words take metaOutMs (450 ms) to leave, so the map being up is not yet the
+  // words being gone: read inside the reveal, once they are.
+  await expect.poll(() => page.evaluate(() => window.__journey().reveal === "map" &&
+    Number(getComputedStyle(document.querySelector(".journey__memory")).opacity) < 0.5),
+  { timeout: 5_000, intervals: [50] }).toBe(true);
   const during = await page.evaluate(() => ({
     j: window.__journey(),
     paths: document.querySelectorAll(".journey__zoom path").length,
