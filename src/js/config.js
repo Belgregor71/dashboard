@@ -2363,8 +2363,10 @@ window.CONFIG = {
     // On: while a storm, rain, flood or cyclone warning is on the glass, the last two hours
     // of rain radar loop on a map beside it, centred on the house. "Show me the radar"
     // plays the same loop across the whole wall. Off: words only, and the radar is a still.
+    // FLIPPED ON 2026-12-31 on the owner's word, after a trial on the G11: up in 0.3-1.8 s,
+    // 60 fps, 0 page errors. Suite green both ways.
     // Rollback: -> false, then a HARD reload of the kiosk.
-    v3StormRadar: false,
+    v3StormRadar: true,
   },
 
   /* --------------------------------------------------------------

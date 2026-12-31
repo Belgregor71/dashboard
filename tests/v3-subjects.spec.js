@@ -829,6 +829,9 @@ const RADAR_META = {
   ]
 };
 
+/** These specs own the flag-off still; tests/v3-storm-radar.spec.js owns the moving map. */
+const STILL_RADAR = { features: { v3StormRadar: false } };
+
 /** A configured player (core/config.js names both of these "Lounge Room"),
  *  mid-track, with artwork on the HA-relative path the resolver has to fix. */
 const PLAYING = {
@@ -843,7 +846,7 @@ const PLAYING = {
 };
 
 test("the sky mounts the real radar mosaic, from a spoken 'show me the radar'", async ({ page }) => {
-  const { pageErrors } = await bootV3(page, { "/api/weather/radar/meta": RADAR_META });
+  const { pageErrors } = await bootV3(page, { "/api/weather/radar/meta": RADAR_META }, STILL_RADAR);
 
   const got = await show(page, "show me the radar");
 
@@ -869,7 +872,7 @@ test("⚠ every radar tile is SQUARE — a 256px tile in a 16:9 cell loses 44% o
      A geometry assertion is the only kind that can catch this: the tiles all
      loaded, the grid had nine children, and every textContent read was empty
      because a map has no text. */
-  const { pageErrors } = await bootV3(page, { "/api/weather/radar/meta": RADAR_META });
+  const { pageErrors } = await bootV3(page, { "/api/weather/radar/meta": RADAR_META }, STILL_RADAR);
   await show(page, "show me the radar");
 
   const got = await page.evaluate(() => {
@@ -1101,7 +1104,7 @@ test("⚠ a declined subject never leaves the surface HELD at depth 3 with nothi
 
      ⚠ Both halves are asserted — the depth AND the empty mount. A test that
      checked only the mount passes on the exact state that was on the wall. */
-  const { pageErrors } = await bootV3(page, { "/api/weather/radar/meta": RADAR_META });
+  const { pageErrors } = await bootV3(page, { "/api/weather/radar/meta": RADAR_META }, STILL_RADAR);
 
   const got = await page.evaluate(async () => {
     await window.__v3Transcript("show me the radar");
@@ -1164,7 +1167,7 @@ test("⚠ the three leave nothing behind either — ten cycles, same DOM", async
   const { pageErrors } = await bootV3(page, {
     "/api/weather/radar/meta": RADAR_META,
     "/api/calendar/all": calToday()
-  });
+  }, STILL_RADAR);
   await page.evaluate(() => window.__v3Refresh());
   await page.evaluate((entity) => window.__emitHaState(entity), PLAYING);
 
