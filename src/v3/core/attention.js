@@ -83,6 +83,7 @@ import { record } from "./feature-census.js";
 import { DEPTH, deepen, sustain, setDepth, getDepth, getReason, onDepth } from "./depth.js";
 import { dioramaSee } from "./diorama.js";
 import { castSee } from "./cast-see.js";
+import { stormRadarSee } from "./storm-radar.js";
 import { wallLine } from "./cast.js";
 import { initPresence, onPresence, isPresent, isDwelling } from "./presence.js";
 import { renderSpread, spreadMounted, setSaidText, contextEnabled, quoteNode } from "./spread.js";
@@ -447,6 +448,7 @@ export function tickAttention(now = new Date()) {
 
   dioramaSee(onGlass.map((id) => sel.queue.find((c) => c.id === id)).filter(Boolean));
   castSee(onGlass.map((id) => sel.queue.find((c) => c.id === id)).filter(Boolean));
+  stormRadarSee(onGlass.map((id) => sel.queue.find((c) => c.id === id)).filter(Boolean));
 
   return last;
 }

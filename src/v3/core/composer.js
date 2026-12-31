@@ -73,7 +73,7 @@ function isPeer(candidate) {
  * @returns {{ template: string, cells: object[] }|null}
  *          null when there is no legal spread. The caller must NOT deepen.
  */
-export function compose(selection, { choreFirst = false, now = Date.now() } = {}) {
+export function compose(selection, { choreFirst = false, now = Date.now(), tallTaken = false } = {}) {
   let stack = (Array.isArray(selection?.stack) ? selection.stack : []).filter(speaks);
   if (stack.length < MIN_CELLS) return null;
   if (choreFirst) stack = leadWithChore(stack, now);
@@ -88,7 +88,8 @@ export function compose(selection, { choreFirst = false, now = Date.now() } = {}
   const chosen = [...musts, ...rest].slice(0, MAX_CELLS);
 
   const template = chooseTemplate(chosen.length, {
-    peer: chosen.slice(1).some(isPeer)
+    // The storm radar holds the tall rectangle, so a peer runs in the footer: nothing is dropped.
+    peer: !tallTaken && chosen.slice(1).some(isPeer)
   });
   if (!template) return null;
 

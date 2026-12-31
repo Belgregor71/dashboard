@@ -2358,6 +2358,13 @@ window.CONFIG = {
     // asked 1.5 s into a slow one was answered in its place. Suite 2891/0 with it off.
     // Rollback: -> false, then a HARD reload of the kiosk.
     v3LatestWins: true,
+
+    // ── The storm on a map (src/v3/core/storm-radar.js) ────────────────────
+    // On: while a storm, rain, flood or cyclone warning is on the glass, the last two hours
+    // of rain radar loop on a map beside it, centred on the house. "Show me the radar"
+    // plays the same loop across the whole wall. Off: words only, and the radar is a still.
+    // Rollback: -> false, then a HARD reload of the kiosk.
+    v3StormRadar: false,
   },
 
   /* --------------------------------------------------------------

@@ -33,6 +33,7 @@
 import { compose } from "./composer.js";
 import { formatClock, progressOf } from "./media-rooms.js";
 import { logSpread } from "./presentation-log.js";
+import { stormRadarUp } from "./storm-radar.js";
 
 /* modules/focusHero.js HERO_TIER_B_MAX. Inherited rather than chosen: the
    incumbent has been stepping the hero line down at 41 characters since Study
@@ -426,7 +427,10 @@ export function renderSpread(selection) {
   const host = lattice();
   if (!host) return null;
 
-  const composition = compose(selection, { choreFirst: Boolean(globalThis.window?.CONFIG?.features?.v3ChoreFirst) });
+  const composition = compose(selection, {
+    choreFirst: Boolean(globalThis.window?.CONFIG?.features?.v3ChoreFirst),
+    tallTaken: stormRadarUp()
+  });
   if (!composition) {
     clearSpread();
     return null;

@@ -701,9 +701,17 @@ test.describe("weather", () => {
     if (status === 200) {
       expect(typeof body.z).toBe("number");
       expect(body.tiles).toHaveLength(9);
+      expect(body.frames.at(-1)).toBe(body.frameTime);
+      // The house sits inside the middle tile of the nine.
+      expect(body.tiles[4]).toEqual({ x: Math.floor(body.home.x), y: Math.floor(body.home.y) });
     } else {
       expect(body).toHaveProperty("error");
     }
+  });
+
+  test("GET /api/weather/radar/frame refuses a frame it does not list", async ({ request }) => {
+    const { body } = await expectJson(request, "/api/weather/radar/frame/1/118/74", { statuses: [404, 502] });
+    expect(body).toHaveProperty("error");
   });
 });
 

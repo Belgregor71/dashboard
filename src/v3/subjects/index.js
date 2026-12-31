@@ -43,6 +43,7 @@ import { attachCameraPlan } from "./camera-plan.js";
 import { showLapse } from "./day-lapse.js";
 import { showRobot } from "./robot-plan.js";
 import { showDogVideo } from "./dog-video.js";
+import { radarLoop, stormRadarOn } from "../core/storm-radar.js";
 import { record } from "../core/feature-census.js";
 import { arbiterOn, mayTakeStage, claimStage, releaseStage, noteSuperseded } from "../../js/core/arbiter.js";
 import { logStageOpen, logStageClose } from "../core/presentation-log.js";
@@ -137,6 +138,18 @@ function showCamera(cameraId, label, { reflex = false } = {}) {
    cache, so this costs no third-party call at the moment it is asked for.
 ─────────────────────────────────────────────────────────────────────────── */
 async function showSky() {
+  // features.v3StormRadar: the last two hours, moving, across the whole wall.
+  // Drawn at half size and scaled: the tiles hold no more detail than that.
+  if (stormRadarOn()) {
+    const loop = await radarLoop({ width: 960, height: 540, tile: 500 });
+    if (!loop) return null;
+    const wrap = document.createElement("div");
+    wrap.className = "subject subject--sky";
+    wrap.dataset.cell = "sky";
+    wrap.append(loop.node);
+    return { node: wrap, teardown: () => { loop.teardown(); wrap.remove(); } };
+  }
+
   let meta = null;
   try {
     const res = await fetch("/api/weather/radar/meta");

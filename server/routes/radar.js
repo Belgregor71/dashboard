@@ -16,22 +16,20 @@ const BASEMAP_CACHE_MS = 24 * 60 * 60 * 1000;
 const RAINVIEWER_COLOR_SCHEME = 2; // "Universal Blue" — readable on a dark dashboard
 const RAINVIEWER_OPTIONS = "1_1"; // smoothed, show snow
 
-let frameCache = null; // { path, host, frameTime, fetchedAt }
+let frameCache = null; // { path, host, frameTime, frames: [{ time, path }], fetchedAt }
 
 function lonToTileX(lon, z) {
-  return Math.floor(((lon + 180) / 360) * 2 ** z);
+  return ((lon + 180) / 360) * 2 ** z;
 }
 
 function latToTileY(lat, z) {
   const rad = (lat * Math.PI) / 180;
-  return Math.floor(
-    ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * 2 ** z
-  );
+  return ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * 2 ** z;
 }
 
 function buildTileGrid(lat, lon, z, radius) {
-  const cx = lonToTileX(lon, z);
-  const cy = latToTileY(lat, z);
+  const cx = Math.floor(lonToTileX(lon, z));
+  const cy = Math.floor(latToTileY(lat, z));
   const tiles = [];
   for (let dy = -radius; dy <= radius; dy += 1) {
     for (let dx = -radius; dx <= radius; dx += 1) {
@@ -55,8 +53,13 @@ async function getLatestFrame() {
     host: data.host,
     path: latest.path,
     frameTime: latest.time,
+    frames,
     fetchedAt: Date.now()
   };
+  // A frame that left the list is never asked for again.
+  for (const key of loopCache.keys()) {
+    if (!frames.some((f) => key.startsWith(`${f.path}/`))) loopCache.delete(key);
+  }
   return frameCache;
 }
 
@@ -91,6 +94,7 @@ async function proxyImage(res, url, cache, cacheKey, cacheMs) {
 
 const basemapCache = new Map();
 const overlayCache = new Map();
+const loopCache = new Map();   // `${frame path}/x/y` → tile, for the animated radar
 
 router.get("/api/weather/radar/meta", async (_req, res) => {
   const lat = Number(process.env.WEATHER_LAT) || DEFAULT_LAT;
@@ -98,7 +102,15 @@ router.get("/api/weather/radar/meta", async (_req, res) => {
   try {
     const frame = await getLatestFrame();
     const tiles = buildTileGrid(lat, lon, RADAR_ZOOM, GRID_RADIUS);
-    res.json({ z: RADAR_ZOOM, tiles, frameTime: frame.frameTime });
+    res.json({
+      z: RADAR_ZOOM,
+      tiles,
+      frameTime: frame.frameTime,
+      // For the animated radar: every frame held (about two hours), oldest first,
+      // and where the house is, in fractions of a tile.
+      frames: frame.frames.map((f) => f.time),
+      home: { x: lonToTileX(lon, RADAR_ZOOM), y: latToTileY(lat, RADAR_ZOOM) }
+    });
   } catch (error) {
     console.error("Radar meta error:", error.message);
     res.status(502).json({ error: "Radar metadata unavailable" });
@@ -125,6 +137,26 @@ router.get("/api/weather/radar/overlay/:z/:x/:y", async (req, res) => {
   } catch (error) {
     console.error("Radar overlay tile error:", error.message);
     res.status(502).json({ error: "Radar overlay tile unavailable" });
+  }
+});
+
+/* One tile of one past frame, at 512px. Only a frame in the current list and whole
+   tile numbers reach the upstream URL. */
+router.get("/api/weather/radar/frame/:time/:x/:y", async (req, res) => {
+  const { time, x, y } = req.params;
+  try {
+    const { host, frames } = await getLatestFrame();
+    const frame = frames.find((f) => String(f.time) === time);
+    if (!frame || !/^\d{1,3}$/.test(x) || !/^\d{1,3}$/.test(y)) {
+      res.status(404).json({ error: "No such radar frame" });
+      return;
+    }
+    const url = `${host}${frame.path}/512/${RADAR_ZOOM}/${x}/${y}/${RAINVIEWER_COLOR_SCHEME}/${RAINVIEWER_OPTIONS}.png`;
+    // A past frame never changes, so it is good for as long as it is listed.
+    await proxyImage(res, url, loopCache, `${frame.path}/${x}/${y}`, Infinity);
+  } catch (error) {
+    console.error("Radar frame tile error:", error.message);
+    res.status(502).json({ error: "Radar frame tile unavailable" });
   }
 });
 
