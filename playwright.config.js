@@ -114,6 +114,12 @@ export default defineConfig({
       // and /api/weather/* returns its documented degraded shape, which the
       // contract tests already accept.
       OPEN_METEO_URL: "http://127.0.0.1:1/v1/forecast",
+      // With no location at all the weather route answers 200 with a blank
+      // reading, the house store replays that as fresh, and it hides the sky a
+      // spec supplies. A checkout without a .env (every git worktree) failed 7
+      // specs that way on 2027-01-02. The city centre, not the house.
+      WEATHER_LAT: "-27.47",
+      WEATHER_LON: "153.03",
       // The BOM fallback is default-off in production; keep it off here so the
       // suite exercises the same path the kiosk runs, and never reaches for the
       // live Home Assistant. Its mapping is covered by unit specs instead.
