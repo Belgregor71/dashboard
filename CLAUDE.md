@@ -24,6 +24,28 @@ down is the owner's call, not the session's.
 Deployment". 1,937 green tests did not notice the briefing inventing an "8:41" that never
 happened; a glance at the wall did.
 
+### Release: a pull request the owner merges
+
+**The owner's merge is the only way anything reaches the wall.** The G11 pulls `main`
+within 5 minutes of a merge, so merging IS deploying.
+
+- Work on a branch from `origin/main`, in its own worktree. Never commit to `main`, never
+  push to it, never merge a pull request, and never turn on auto-merge. GitHub refuses the
+  direct push; the merge button it cannot refuse, because Claude uses the owner's login, so
+  that half is this rule.
+- Pushing a branch or opening a pull request also needs the owner's go-ahead: the repo is
+  PUBLIC. No camera faults, usage figures or household detail in a title, body or commit.
+- The pull request says: why it is worth having, what was tested, stills for anything
+  visible, the number it should move and when to check it, and how to undo it.
+- Before asking for a merge, bring the branch up to date with `origin/main` and run the
+  gates on that result. Two branches that each pass alone can still fail together.
+- **Two approvals, not one:** merging ships a feature with its flag off; switching the flag
+  on is a second pull request.
+- After the merge, verify on the wall and report per item. 14 days later, record whether
+  the number moved: keep, change or remove.
+- Undo is a revert pull request, ready to merge, with the owner told at once.
+- A scheduled run may read, report and prepare a branch for approved work. Nothing else.
+
 ### Push & pre-push gate
 
 - Before any `git push`, check that no other Claude session or test run is using the test
@@ -34,8 +56,8 @@ happened; a glance at the wall did.
   pre-push gate as the first full run.
 - If a push fails, immediately report the exit code and the failing test/reason. Never
   stop silently or wait for the owner to say "try again".
-- Check for unpushed commits from other sessions beneath yours before pushing
-  (`git log origin/main..main`).
+- Check what the branch carries before pushing (`git log origin/main..HEAD`): only your
+  own commits. Work left on a local `main` needs a branch and a pull request of its own.
 
 ### Architecture
 
@@ -58,7 +80,7 @@ happened; a glance at the wall did.
 ### Verification & Deployment
 
 - This dashboard runs on a **GMKtec G11 mini PC** (AMD Ryzen Embedded R2514, Vega 8, 16 GB, Debian 13 + X11) driving a 32" landscape display. It ran on a Raspberry Pi 4 until 2026-08-01; that Pi was the warm rollback host until it was **retired on 2026-10-03** (off the network, not code-current) — the G11 is the only host, and there is no warm rollback: a bad deploy is undone by a revert + deploy (or, for a flag-gated change, by flipping its flag off). A fix is not complete until verified on the actual kiosk display / live environment — dev-session rendering is often unreliable (lottie icons, camera snapshots, TTS timing). Don't declare a fix done while it's still "pending kiosk retest".
-- Deploys are pull-based: pushing to `origin/main` triggers the kiosk's `dashboard-deploy.timer` (polls every 5 min; pulls, `npm run build`, restarts `dashboard.service`). Trigger immediately with `ssh pi-dashboard 'sudo systemctl start dashboard-deploy.service'` (oneshot — blocks until done). Use the `/deploy` skill for the full ship-and-verify loop.
+- Deploys are pull-based: a pull request merged into `origin/main` triggers the kiosk's `dashboard-deploy.timer` (polls every 5 min; pulls, `npm run build`, restarts `dashboard.service`). After the owner has merged, skip the wait with `ssh pi-dashboard 'sudo systemctl start dashboard-deploy.service'` (oneshot — blocks until done). Use the `/deploy` skill for the full ship-and-verify loop.
 - Access: **`ssh pi-dashboard` → the G11** (192.168.0.183, user `dashboard`, repo at `/home/dashboard/dashboard`). The alias name is **historical and deliberately unchanged** — keeping it means the deploy chain, all 7 skills and the pre-approved permissions need zero edits. The `pi4-rollback` alias (192.168.0.186) is **dead** — that host is retired and times out; don't probe it. Dashboard serves on port 3000 (systemd sets `PORT=3000`, and `.env.example:1` now agrees). Kiosk Chromium exposes CDP on 127.0.0.1:9222 (localhost only — run a node script on the kiosk host to reach it).
 - **Host-specific gotchas on the G11:** `vcgencmd` does not exist — read `tempC` from `/api/system/metrics` (autodetects `k10temp`; `/sys/class/thermal/` is absent entirely). `nproc` is **8**, not 4, so every "% of the box" derived from `gpucpu.sh` changes denominator. `sudo` is narrowed to three passwordless systemctl commands; anything else needs a password. Baselines live in `docs/audit/HOST-BASELINES.md` (the Pi 4 section there is history only).
 - **Visual changes: show stills before the wall.** For any new visual effect or diorama,
@@ -71,7 +93,7 @@ happened; a glance at the wall did.
   the box — a fake "S5d's home" card was once left on the wall. Run `window.__v3Probe()` in
   the page first, every ten minutes: it keeps our testing out of the household's numbers
   (`kiosk-eval`, `kiosk-drive` and `live-contrast` do it themselves).
-- During long sessions, commit working progress locally in small checkpoints — but don't push until verified, because pushing to main deploys to the live kiosk.
+- During long sessions, commit working progress to the branch in small checkpoints.
 - **After a deploy, state per deliverable whether it is DEPLOYED or merely COMMITTED**, and back the "deployed" half with something read off the live box — a screenshot, a CDP eval, a `curl` against `/api/…`, the deployed short SHA. Run `/verify-live` to do this against the session's own checklist; `/verify-push` covers the kiosk mechanics (bundle reload, contrast over the real photo, health). A typeface once shipped while the redesign it was part of did not, and the session reported the whole request as done.
 - **The CSP is ENFORCED on the G11** (`CSP_ENFORCE=1` in its `.env`, since 2026-09-13);
   the committed default stays report-only. If an asset, font or stream
@@ -92,8 +114,9 @@ happened; a glance at the wall did.
   the off state still passes tests after the flip (flag flips have broken tests that
   assumed the old default).
 - **A flip is its own mini-deploy, never a footnote to another change.** Run the suite in
-  BOTH flag states, deploy, verify live, then flip — and immediately after flipping,
-  prove the rollback by flipping back once and confirming the wall recovers. Use
+  BOTH flag states, have the owner merge the flip, verify live, then prove the rollback
+  without a second release: serve the page a `config.js` with the flag off (CDP `Fetch`
+  intercept), confirm the wall recovers, and reload it back to normal. Use
   `/flag-flip <flagName>`; it runs `scripts/verify/flag-reversibility.mjs` for the suite
   half. This is the single most common place a session ends in a live defect: a flip has
   made the house invent a bin time, and a poisoned cache once blanked the whole wall.
@@ -122,7 +145,8 @@ happened; a glance at the wall did.
 - **Doc-only pushes take the fast path: `/doc-deploy`.** When every outgoing file is
   `docs/**` or a top-level `*.md`, the hook runs gate 0 only, and the G11's
   `update-dashboard.sh` pulls without a rebuild or a restart. The hook decides from the
-  pushed range, not the session: one code file and the full gates run. The rule lives in
+  pushed range (a new branch is compared with `origin/main`), not the session: one code
+  file and the full gates run. The rule lives in
   both files; change them together, and re-copy the script to the box (it is a copy).
 - Contract-test philosophy: upstreams (HA, Sonarr, calendars) may be down on any machine,
   so tests assert known status sets + JSON shapes, never live data. When adding a server
