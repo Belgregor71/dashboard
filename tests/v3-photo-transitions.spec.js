@@ -176,9 +176,16 @@ test("no snap at the hand-off: the photograph under the canvas holds the shader'
   });
   expect(await page.evaluate(() => window.__journey().transition.running)).toBe(true);
   expect(await scale()).toBeCloseTo(1.035, 3);
-  await expect.poll(() => page.evaluate(() => window.__journey().transition.running), { timeout: 6_000 }).toBe(false);
-  // Just after the canvas goes the ease has only begun: still at (or a hair under) the start scale.
-  const s = await scale();
+  // Read in the page, on the frame the canvas goes. The ease starts there, and polling from out
+  // here read it up to a second late on a loaded PC (1.02968, 01-02).
+  const s = await page.evaluate(() => new Promise((read) => {
+    const look = () => {
+      if (window.__journey().transition.running) return requestAnimationFrame(look);
+      const t = getComputedStyle(document.querySelector(".journey__frame.is-top .journey__photo")).transform;
+      read(t === "none" ? 1 : new DOMMatrix(t).a);
+    };
+    look();
+  }));
   expect(s).toBeLessThanOrEqual(1.035 + 1e-6);
   expect(s).toBeGreaterThan(1.03);
 });
