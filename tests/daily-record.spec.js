@@ -45,15 +45,15 @@ test.describe("zero, missing, partial, estimated and backfilled stay apart", () 
 
   test("nothing counted is null and missing, in every metric, never 0", () => {
     const r = build({ depth: {}, features: {}, rows: [], machine: null, since: null });
-    const metrics = [...Object.values(r.wall), ...Object.values(r.items), ...Object.values(r.voice), ...Object.values(r.machine), r.feeds];
-    expect(metrics).toHaveLength(19);
+    const metrics = [...Object.values(r.wall), ...Object.values(r.items), ...Object.values({ ...r.voice, responseTime: null }).filter(Boolean), ...Object.values(r.voice.responseTime), ...Object.values(r.machine), r.feeds];
+    expect(metrics).toHaveLength(20);
     for (const m of metrics) expect(m).toEqual({ value: null, quality: "missing", backfilled: false });
     expect(vet(r)).toBe(null);
   });
 
   test("what is not built yet reads as missing, not as no faults", () => {
     expect(build().feeds.quality).toBe("missing");
-    expect(build().voice.responseTime.quality).toBe("missing");
+    expect(build().voice.responseTime.textToSound.quality).toBe("missing");
   });
 
   test("a wall that was up for half the day is partial", () => {
