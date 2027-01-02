@@ -14,6 +14,7 @@ import { gradeOf, coldGlassOf } from "./core/journey-grade.js";
 import { initDepth, setDepth, getDepth, onDepth, DEPTH } from "./core/depth.js";
 import { initCensus } from "./core/census.js";
 import { initFeatureCensus } from "./core/feature-census.js";
+import { markProbe, probeWindow } from "./core/probe.js";
 import { initPresentationLog, presentationLogState } from "./core/presentation-log.js";
 import { peopleCountersState } from "./core/people-counters.js";
 import { SOURCE_NAMES } from "../js/services/candidateSources.js";
@@ -707,7 +708,9 @@ function boot() {
            through, and these are its four V3 callers. Literals, not the module
            names, for the reason this whole roster is assembled from literals:
            `grep -c bomCandidate dist/assets/v3-*.js` is 0. */
-        ...["alert", "arrival", "briefing", "voice", "timer"].map((lane) => `spoke:${lane}`)
+        ...["alert", "arrival", "briefing", "voice", "timer"].map((lane) => `spoke:${lane}`),
+        // Also how the daily record knows from which day these were counted at all.
+        "voice:mic"
       ]
     });
   });
@@ -1308,6 +1311,11 @@ function registerHandles() {
       personality: { from: personality.calendarFrom ?? null, birthday: personality.birthdayName ?? null }
     };
   };
+
+  /* Our testing, kept out of the household's numbers (core/probe.js). Call it
+     before touching the live page; it lapses by itself after ten minutes. */
+  window.__v3Probe = () => markProbe();
+  window.__v3ProbeWindow = () => probeWindow();
 
   /* Mount any subject directly, optionally against an INJECTED snapshot.
 

@@ -70,6 +70,8 @@ export default defineConfig({
       // A dev .env that turns camera captions on must not spawn a 7 GB model
       // under the suite, nor write captions of the real house from it.
       CAMERA_CAPTIONS: "",
+      // A test run must not write days into a real record.
+      DAILY_RECORD: "0",
       // Calendars were the one live upstream the suite still hit, and they made
       // it nondeterministic. arrival-card.spec's "byte-identical" case failed a
       // pre-push run on 2026-07-31 and passed 3/3 in isolation: the greeting

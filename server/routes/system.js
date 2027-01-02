@@ -69,7 +69,7 @@ async function discoverHwmonEntries() {
 // above server.js's dotenv.config(), so a module-level read is frozen to its
 // default and the documented knob is silently unsettable (the KOKORO_VOICE /
 // TTS_CACHE_MAX_BYTES trap).
-async function readCpuTemperature() {
+export async function readCpuTemperature() {
   const override = process.env.CPU_TEMP_PATH;
   if (override) {
     const milli = await readMillidegrees(override);

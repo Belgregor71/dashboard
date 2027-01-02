@@ -65,6 +65,8 @@ const MAX_KEYS = 256;
    ("show.forecast"); colons because they are the separator itself. */
 const KEY_RE = /^[a-z0-9][a-z0-9._:-]{0,63}$/i;
 
+import { probing } from "./probe.js"; // itself a leaf, so this file still starts no cycle
+
 /** Local date, not UTC — `toISOString()` would roll this house's day over at
  *  10am Brisbane time. Same rule and the same reason as census.js. */
 export function localDay(date) {
@@ -155,7 +157,7 @@ let rosterPending = false;
  * byte-identical. Stated plainly in the flag comment in config.js.
  */
 export function record(ns, name, outcome) {
-  if (!ledger) return null;
+  if (!ledger || probing()) return null;
   return ledger.record(ns, name, outcome);
 }
 

@@ -46,6 +46,7 @@
 import { DEPTH, getDepth, onDepth } from "./depth.js";
 import { isInjectedId } from "../../js/services/attentionEngine.js";
 import { setArbiterObserver } from "../../js/core/arbiter.js";
+import { probing } from "./probe.js";
 import { initPeopleCounters, noteShown, noteClosed } from "./people-counters.js";
 
 const ENDPOINT = "/api/presentations";
@@ -75,6 +76,13 @@ export function scrubId(id, source) {
   return s.length > ID_MAX ? s.slice(0, ID_MAX) : s;
 }
 
+/** What an item is called in the records. The insight rules give a candidate no
+ *  source, and giving it one would change the wall (the spread and the voice refs
+ *  read it), so it is named here, by the fixed first part of its id. */
+export function itemName(c) {
+  return c?.source ?? /^([a-z]+(?:-[a-z]+)*):/.exec(c?.id ?? "")?.[1] ?? null;
+}
+
 function post(row) {
   posted += 1;
   lastRow = row;
@@ -99,7 +107,8 @@ function openRow(key, fields) {
     evidenceKey: scrubEvidence(fields.evidenceKey),
     decision: fields.decision ?? null,
     shown: true,
-    start: Date.now()
+    start: Date.now(),
+    ...(probing() && { probe: true })
   });
   // S6b: counts only, never on the row (people-counters.js).
   noteShown(fields.surface, fields.source ?? null);
@@ -110,13 +119,13 @@ function closeRow(key) {
   if (!row) return;
   open.delete(key);
   noteClosed(row.source);
-  post({ ...row, end: Math.max(row.start, Date.now()) });
+  post({ ...row, end: Math.max(row.start, Date.now()), ...(probing() && { probe: true }) });
 }
 
 /* ── Glance and spread: diff what is visible against what is open ─────────── */
 
 function candidateFields(surface, c) {
-  return { surface, id: c.id, source: c.source, evidenceKey: c.evidence?.key ?? null };
+  return { surface, id: c.id, source: itemName(c), evidenceKey: c.evidence?.key ?? null };
 }
 
 function visible() {
@@ -185,7 +194,7 @@ export function logStageOpen(subjectId, author) {
   openRow("stage", {
     surface: "stage",
     id: subjectId,
-    source: author ?? null,
+    source: author ?? "debug", // only window.__v3Subject mounts with no author
     decision: takePending("stage", author ?? null)
   });
 }
@@ -218,7 +227,7 @@ function onArbiter({ cap, author, action, over }) {
   const at = Date.now();
   post({
     surface, id: null, source: author ?? null, evidenceKey: null,
-    decision: { action, over: over ?? null }, shown: false, start: at, end: at
+    decision: { action, over: over ?? null }, shown: false, start: at, end: at, ...(probing() && { probe: true })
   });
 }
 

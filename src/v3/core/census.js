@@ -54,6 +54,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { DEPTH, getDepth, onDepth } from "./depth.js";
+import { probeWindow } from "./probe.js";
 
 const DEPTHS = 4;
 const DEFAULT_FLUSH_MS = 5 * 60_000;
@@ -100,11 +101,12 @@ export function localDay(date) {
  * needs to know "now" it is told. That is what lets a spec drive a fortnight of
  * wall behaviour through it in a millisecond.
  */
-export function makeLedger(startDepth = DEPTH.FIELD, now = 0) {
+export function makeLedger(startDepth = DEPTH.FIELD, now = 0, testing = () => ({ from: 0, until: 0 })) {
   let depth = startDepth;
   let mark = now;
   let entries = Array(DEPTHS).fill(0);
   let dwellMs = Array(DEPTHS).fill(0);
+  let probeMs = 0; // time under test: kept apart, never dwell
   let byDepth = emptyByDepth();
   /* The union of names seen since the last drain. Kept alongside rather than
      recomputed, because the cap has to be checked on every transition and the
@@ -121,16 +123,25 @@ export function makeLedger(startDepth = DEPTH.FIELD, now = 0) {
     byDepth[target][key] = (byDepth[target][key] ?? 0) + 1;
   }
 
+  const underTest = (at) => { const t = testing(); return at >= t.from && at < t.until; };
+
   // Boot is an entry, so that entries and dwell periods stay one-to-one.
-  entries[depth] += 1;
-  countReason(depth, "boot");
+  if (!underTest(now)) {
+    entries[depth] += 1;
+    countReason(depth, "boot");
+  }
 
   /** Fold everything up to `now` into the current depth without moving. */
   function settle(at) {
     const elapsed = at - mark;
     // A clock that went backwards (NTP stepping the box, which this one does)
     // must not subtract time already counted. Drop the interval instead.
-    if (elapsed > 0) dwellMs[depth] += elapsed;
+    if (elapsed > 0) {
+      const t = testing();
+      const tested = Math.max(0, Math.min(at, t.until) - Math.max(mark, t.from));
+      probeMs += tested;
+      dwellMs[depth] += elapsed - tested;
+    }
     mark = at;
   }
 
@@ -142,6 +153,7 @@ export function makeLedger(startDepth = DEPTH.FIELD, now = 0) {
     enter(next, reason, at) {
       settle(at);
       depth = next;
+      if (underTest(at)) return;
       entries[next] += 1;
       countReason(next, reason);
     },
@@ -153,7 +165,8 @@ export function makeLedger(startDepth = DEPTH.FIELD, now = 0) {
       settle(at);
       /* The maps are handed over, not copied: the ledger drops its reference in
          the next line, so there is exactly one owner either way. */
-      const delta = { day: localDay(date), entries, dwellMs, byDepth };
+      const delta = { day: localDay(date), entries, dwellMs, byDepth, ...(probeMs > 0 && { probeMs }) };
+      probeMs = 0;
       entries = Array(DEPTHS).fill(0);
       dwellMs = Array(DEPTHS).fill(0);
       byDepth = emptyByDepth();
@@ -164,6 +177,7 @@ export function makeLedger(startDepth = DEPTH.FIELD, now = 0) {
     /* Put a drained delta back after a failed flush. The day it was stamped
        with is discarded; the next drain stamps its own. */
     restore(delta) {
+      probeMs += delta.probeMs ?? 0;
       for (let d = 0; d < DEPTHS; d += 1) {
         entries[d] += delta.entries[d];
         dwellMs[d] += delta.dwellMs[d];
@@ -227,7 +241,7 @@ async function flush({ keepalive = false } = {}) {
  */
 export function initCensus({ flushMs = DEFAULT_FLUSH_MS } = {}) {
   if (ledger) return;
-  ledger = makeLedger(getDepth(), Date.now());
+  ledger = makeLedger(getDepth(), Date.now(), probeWindow);
 
   unsubscribe = onDepth((next, _prev, reason) => ledger.enter(next, reason, Date.now()));
 

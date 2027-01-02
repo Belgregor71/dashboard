@@ -85,6 +85,8 @@ const get = (path) =>
   const isV3 = await evaluate(`typeof window.__v3 === "function" && typeof window.__setDepth === "function"`);
   if (!isV3) throw new Error("the kiosk page does not expose __v3/__setDepth — not a booted V3 wall");
 
+  await evaluate(`void window.__v3Probe?.()`); // our testing, not the house's use
+
   // Drive to the requested depth and let it settle (cross-fades, scrim).
   await evaluate(`window.__setDepth(${DEPTH_FOR[MODE]}, "live-contrast")`);
   await new Promise((r) => setTimeout(r, 4000));

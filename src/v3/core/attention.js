@@ -87,7 +87,7 @@ import { stormRadarSee } from "./storm-radar.js";
 import { wallLine } from "./cast.js";
 import { initPresence, onPresence, isPresent, isDwelling } from "./presence.js";
 import { renderSpread, spreadMounted, setSaidText, contextEnabled, quoteNode } from "./spread.js";
-import { logGlance } from "./presentation-log.js";
+import { logGlance, itemName } from "./presentation-log.js";
 
 /* The incumbent's focusHero tick, matched exactly. Not a number worth choosing
    independently: two surfaces asking the same engine at different rates would
@@ -426,8 +426,8 @@ export function tickAttention(now = new Date()) {
        shown    it actually reached the glass. `hero` without `shown` means the
                 depth gate is eating it, which is a different bug from losing.
   ─────────────────────────────────────────────────────────────────────────── */
-  for (const c of last.queue) record("attn", c.source, "offered");
-  if (last.hero) record("attn", last.hero.source, "hero");
+  for (const c of last.queue) record("attn", itemName(c), "offered");
+  if (last.hero) record("attn", itemName(last.hero), "hero");
   /* ⚠ EVERY CELL OF A SPREAD IS ON THE GLASS, not just the dominant one, and
      reading `shown` off `acted` alone made a visible card look invisible.
      Measured on the live wall 2026-08-29: `tonights-menu` was mounted 996×234
@@ -443,7 +443,7 @@ export function tickAttention(now = new Date()) {
   const onGlass = composition ? composition.cells.map((cell) => cell.id) : acted ? [acted] : [];
   for (const id of onGlass) {
     const shown = sel.queue.find((c) => c.id === id);
-    if (shown) record("attn", shown.source, "shown");
+    if (shown) record("attn", itemName(shown), "shown");
   }
 
   dioramaSee(onGlass.map((id) => sel.queue.find((c) => c.id === id)).filter(Boolean));

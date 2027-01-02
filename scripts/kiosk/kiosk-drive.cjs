@@ -93,6 +93,8 @@ async function driveV3(send, mode, seconds) {
     return typeof r.result.value === "string" ? JSON.parse(r.result.value) : r.result.value;
   };
 
+  await send("Runtime.evaluate", { expression: "void window.__v3Probe?.()" }); // our testing, not the house's use
+
   if (mode === "cycle") {
     const report = await evalPage(`(async () => {
       const subjects = ${JSON.stringify(CYCLE_SUBJECTS)};

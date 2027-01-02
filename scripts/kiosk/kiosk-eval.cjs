@@ -83,6 +83,8 @@ async function main() {
     return;
   }
 
+  // An arbitrary expression may move the wall, so it counts as testing.
+  await evaluate("void window.__v3Probe?.()");
   console.log(await evaluate(arg));
 }
 

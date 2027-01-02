@@ -80,7 +80,8 @@ export function cleanRow(raw, now = Date.now()) {
     decision,
     shown: raw.shown !== false,
     start,
-    end
+    end,
+    ...(raw.probe === true && { probe: true }) // our testing, not the house's use
   };
 }
 
@@ -216,7 +217,7 @@ export function buildDigest(rows, census, { today, days = DIGEST_DEFAULT_DAYS } 
 
   let counted = 0;
   for (const r of rows ?? []) {
-    if (!Number.isFinite(r?.start) || !Number.isFinite(r?.end) || !window.has(localDay(r.start))) continue;
+    if (!Number.isFinite(r?.start) || !Number.isFinite(r?.end) || !window.has(localDay(r.start)) || r.probe === true) continue;
     counted += 1;
     const s = at(r.source);
     const secs = Math.max(0, r.end - r.start) / 1000;
