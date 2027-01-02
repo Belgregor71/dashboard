@@ -217,7 +217,19 @@ test("v2: with no severity sent, only the listed kinds are quietened", () => {
   expect(bomWarningTier({ type: "frost_warning", groupType: "severe" })).toEqual({ score: 95, interrupt: true });
 });
 
-test("v2: a cancelled warning no longer seizes the wall, and is not hidden", () => {
+test("v2: a cancellation is not a warning: alone it leaves nothing, and it hides no live one", () => {
+  // As the Bureau sent it on 2027-01-02, a day and a half before its expiry.
+  const over = { id: "IDQ21013", type: "heatwave_warning", phase: "cancelled", title: "Cancellation of heatwave warning for Queensland", expiry_time: "2027-01-03T10:17:51Z" };
+  const at = new Date("2027-01-02T05:00:00Z");
+  expect(getBomWarnings(statesWith(over), at)).toMatchObject({ summary: "", count: 0, messages: [], details: [], top: null });
+  const live = { ...V2_STORM, expiry_time: "2027-01-02T09:00:00Z" };
+  for (const list of [[over, live], [live, over]])
+    expect(getBomWarnings(statesWith(...list), at)).toMatchObject({ summary: "Severe Thunderstorm Warning", count: 1 });
+  // The title alone is not enough to drop one.
+  expect(getBomWarnings(statesWith({ ...over, phase: "update" }), at).count).toBe(1);
+});
+
+test("v2: one marked cancelled but still worded as a warning is quiet, and is not hidden", () => {
   const { top } = getBomWarnings(statesWith({ ...V2_STORM, phase: "cancelled" }), READ_AT);
   expect(top.title).toBe("Severe Thunderstorm Warning");
   expect(bomWarningTier(top)).toEqual({ score: 75, interrupt: false });
