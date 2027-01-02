@@ -570,6 +570,7 @@ router.post("/api/voice/transcript", (req, res) => {
      Only a household name rides the event; anything else is dropped, and an
      event without a speaker is byte-identical to before the lane existed. */
   const speaker = knownSpeaker(req.body?.speaker);
+  reportSuccess("stt");
   voiceBus.emit("transcript", speaker ? { text, source: "mic", speaker } : { text, source: "mic" });
   return res.json({ ok: true });
 });
@@ -658,6 +659,7 @@ router.post("/api/voice/ambient", (req, res) => {
   const rawSpeech = req.body?.speech;
   const speech = typeof rawSpeech === "number" && Number.isFinite(rawSpeech)
     && rawSpeech >= 0 && rawSpeech <= 1 ? rawSpeech : null;
+  reportSuccess("mic"); // the number arrived, so the microphone is being read
   // `speaking` is read from the server's own flag, not the body: the page is
   // the author of that fact and already posts it, so asking the agent to
   // re-assert it would create a second, laggier source of the same truth.
@@ -750,6 +752,8 @@ router.post("/api/voice/unheard", (req, res) => {
   if (!isLoopback(req)) return res.status(403).json({ error: "loopback only" });
   const raw = req.body?.reason;
   const reason = typeof raw === "string" ? raw.trim().slice(0, 40) : "";
+  if (reason === "stt-unreachable") reportFailure("stt", "no answer");
+  if (reason === "empty-transcript") reportSuccess("stt"); // it answered: there were no words
   voiceBus.emit("unheard", { reason, at: Date.now() });
   return res.json({ ok: true });
 });

@@ -1,4 +1,5 @@
 import { fetchWithTimeout } from "../utils/fetch.js";
+import { reportFailure, reportSuccess } from "./healthService.js";
 import { isHidden } from "./photoVeto.js";
 import { isScreenedOut } from "./photoScreen.js";
 
@@ -35,6 +36,21 @@ function envVal(key) {
   const raw = process.env[key];
   if (!raw) return null;
   return raw.trim().replace(/^["']|["']$/g, "");
+}
+
+/* Every call here fails soft, so a dead library looks like an empty one. This is where it is
+   told apart. A 404 is the library answering about one photo, not a fault. */
+async function immichFetch(...args) {
+  let res;
+  try {
+    res = await fetchWithTimeout(...args);
+  } catch (error) {
+    reportFailure("photos", "no answer");
+    throw error;
+  }
+  if (res.status >= 500 || res.status === 401 || res.status === 403) reportFailure("photos", `HTTP ${res.status}`);
+  else reportSuccess("photos");
+  return res;
 }
 
 function config() {
@@ -355,7 +371,7 @@ export async function searchRandomResult(count = 12) {
     // substrate's captions come from the Daily Memories set, a different path.
     const body = { size: Math.min(count * 3, 100) };
     if (excludeScreenshots()) body.withExif = true;
-    const res = await fetchWithTimeout(
+    const res = await immichFetch(
       `${cfg.base}/api/search/random`,
       { method: "POST", headers: headers(cfg.key), body: JSON.stringify(body) },
       TIMEOUT_MS
@@ -383,7 +399,7 @@ async function windowForYear(cfg, year, month, day, halfWindowDays = 1) {
   const after = new Date(year, month, day - halfWindowDays);
   const before = new Date(year, month, day + halfWindowDays + 1);
   try {
-    const res = await fetchWithTimeout(
+    const res = await immichFetch(
       `${cfg.base}/api/search/metadata`,
       {
         method: "POST",
@@ -477,7 +493,7 @@ export async function searchTakenResult(afterISO, beforeISO, size = 250) {
   const cfg = config();
   if (!cfg) return { ok: false, assets: [] };
   try {
-    const res = await fetchWithTimeout(
+    const res = await immichFetch(
       `${cfg.base}/api/search/metadata`,
       {
         method: "POST",
@@ -509,7 +525,7 @@ export async function fetchPeopleNames() {
   const cfg = config();
   if (!cfg) return [];
   try {
-    const res = await fetchWithTimeout(
+    const res = await immichFetch(
       `${cfg.base}/api/people?withHidden=false&size=1000`,
       { headers: headers(cfg.key, false) },
       TIMEOUT_MS
@@ -536,7 +552,7 @@ export async function fetchPeopleBirthdaysResult() {
   const cfg = config();
   if (!cfg) return { ok: false, people: [] };
   try {
-    const res = await fetchWithTimeout(
+    const res = await immichFetch(
       `${cfg.base}/api/people?withHidden=false&size=1000`,
       { headers: headers(cfg.key, false) },
       TIMEOUT_MS
@@ -569,7 +585,7 @@ export async function personPhotosResult(personId) {
   const cfg = config();
   if (!cfg) return { ok: false, assets: [] };
   try {
-    const res = await fetchWithTimeout(
+    const res = await immichFetch(
       `${cfg.base}/api/search/metadata`,
       {
         method: "POST",
@@ -594,7 +610,7 @@ export async function fetchRendition(id, size = "preview") {
   const cfg = config();
   if (!cfg || !id) return null;
   try {
-    const res = await fetchWithTimeout(
+    const res = await immichFetch(
       `${cfg.base}/api/assets/${encodeURIComponent(id)}/thumbnail?size=${encodeURIComponent(size)}`,
       { headers: headers(cfg.key, false) },
       TIMEOUT_MS
@@ -626,7 +642,7 @@ export async function fetchOriginal(id) {
   const cfg = config();
   if (!cfg || !id) return null;
   try {
-    const res = await fetchWithTimeout(
+    const res = await immichFetch(
       `${cfg.base}/api/assets/${encodeURIComponent(id)}/original`,
       { headers: headers(cfg.key, false) },
       ORIGINAL_TIMEOUT_MS

@@ -1,5 +1,6 @@
 import express from "express";
 import { fetchWithTimeout } from "../utils/fetch.js";
+import { reportFailure, reportSuccess } from "../services/healthService.js";
 
 const router = express.Router();
 
@@ -43,6 +44,17 @@ async function getLatestFrame() {
   if (frameCache && Date.now() - frameCache.fetchedAt < FRAME_CACHE_MS) {
     return frameCache;
   }
+  try {
+    const fresh = await fetchLatestFrame();
+    reportSuccess("radar");
+    return fresh;
+  } catch (error) {
+    reportFailure("radar", "no frames");
+    throw error;
+  }
+}
+
+async function fetchLatestFrame() {
   const response = await fetchWithTimeout("https://api.rainviewer.com/public/weather-maps.json");
   if (!response.ok) throw new Error(`RainViewer HTTP ${response.status}`);
   const data = await response.json();

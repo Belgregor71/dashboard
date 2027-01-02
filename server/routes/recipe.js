@@ -156,11 +156,14 @@ router.get("/api/recipe", loopbackOnly("Recipe search"), async (req, res) => {
     if (recipe) {
       await writeRecipeCache(slug, recipe);
       reportSuccess("ai");
+      reportSuccess("recipes");
       return res.json({ ...recipe, source: "claude", cached: false });
     }
+    // Nothing usable says nothing about the source: the dish may not be a recipe at all.
   } catch (err) {
     console.error("[recipe] search error:", err.message);
     reportFailure("ai", err.message);
+    reportFailure("recipes", "no answer");
     return res.status(502).json({ ...NULL_RECIPE });
   }
 
