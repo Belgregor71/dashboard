@@ -8,6 +8,7 @@ import { readFeatureCensus } from "../routes/censusFeatures.js";
 import { readLogged, RETENTION_MS } from "../routes/presentations.js";
 import { readCpuTemperature } from "../routes/system.js";
 import { houseDay } from "./occupancyDays.js";
+import { FEED_IDS, sampleFeeds } from "./healthService.js";
 
 /* ═══ THE PERMANENT DAILY RECORD ═════════════════════════════════════════════
    One line per day in data/daily/daily.jsonl, kept for ever. The counts and the
@@ -30,6 +31,8 @@ import { houseDay } from "./occupancyDays.js";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DAY_MS = 86_400_000;
 const SAMPLE_MS = 5 * 60_000;
+const FEED_MS = 60_000;
+export const FEED_STATES = ["healthy", "warning", "failing", "unknown"];
 /* Not midnight: an item can stay up past it and is only logged when it closes.
    In 91 days of the log one was still up at 00:15 and none at 04:00. */
 const WRITE_HOUR = 4;
@@ -52,8 +55,8 @@ const KEYS = new Set([
   "wall", "minutes", "pageMinutes", "testingMinutes", ...DEPTH_NAMES,
   "items", "shown", "glassMinutes", "offered", "spoken", "other", ...SOURCES,
   "voice", "requests", "unheard", "misheard", "commandsMatched", "responseTime",
-  "feeds", "machine", "serverMemMb", "serverCpuPct", "hostMemPct", "hostLoadPct", "tempC", "typical", "worst",
-  "restarts", "planned", "unplanned", "unknown"
+  "feeds", ...FEED_IDS, ...FEED_STATES, "worked", "failed", "machine", "serverMemMb", "serverCpuPct", "hostMemPct", "hostLoadPct", "tempC", "typical", "worst",
+  "restarts", "planned", "unplanned"
 ]);
 const WORDS = new Set([...NOTES, ...QUALITIES]);
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -172,6 +175,21 @@ export function buildRow(day, { depth, features, rows, machine = null, since = n
   const tally = (test) => Object.entries(counts ?? {}).reduce((a, [k, n]) => (test(k) ? a + n : a), 0);
   const mic = (outcome) => metric(counts?.[`voice:mic:${outcome}`] ?? 0, counts ? sinceQ : "missing");
 
+  /* ── The feeds: minutes of the day in each state ──
+     Minutes nobody was watching (a restart, a hang) are added to unknown, never to healthy. */
+  const watched = machine?.feeds ?? {};
+  const feeds = {};
+  let feedMin = 0;
+  for (const id of FEED_IDS) {
+    const tally = watched[id] ?? {};
+    const sum = FEED_STATES.reduce((a, s) => a + (tally[s] ?? 0), 0);
+    feedMin = Math.max(feedMin, sum);
+    feeds[id] = Object.fromEntries(FEED_STATES.map((s) => [s, round(tally[s] ?? 0)]));
+    feeds[id].unknown = round(feeds[id].unknown + Math.max(0, DAY_MS / 60_000 - sum));
+    for (const k of ["worked", "failed"]) if (k in tally) feeds[id][k] = tally[k];
+  }
+  const feedsQ = !feedMin ? "missing" : (feedMin * 60_000) / DAY_MS >= WHOLE_DAY ? "measured" : "partial";
+
   /* ── The machine ── */
   const samples = machine?.samples ?? [];
   const machineQ = !samples.length ? "missing" : (samples.length * SAMPLE_MS) / DAY_MS >= WHOLE_DAY ? "measured" : "partial";
@@ -200,7 +218,7 @@ export function buildRow(day, { depth, features, rows, machine = null, since = n
       commandsMatched: metric(tally((k) => /^intent:.*:matched$/.test(k)), offeredQ),
       responseTime: missing // Phase 1 E
     },
-    feeds: missing, // Phase 1 C
+    feeds: metric(feeds, feedsQ),
     machine: {
       serverMemMb: gauge("mem"),
       serverCpuPct: gauge("cpu"),
@@ -293,10 +311,24 @@ export function startKind(previous, current) {
   return previous === current ? "unplanned" : "planned";
 }
 
+/** Add the time since the last look to each feed's state. A longer gap than two looks is time
+ *  nobody was watching, so it is left out here and the row counts it as unknown. Pure but for `tally`. */
+export function addFeedMinutes(tally, seen, elapsedMs, everyMs = FEED_MS) {
+  const minutes = elapsedMs > 0 && elapsedMs <= everyMs * 2 ? elapsedMs / 60_000 : 0;
+  for (const [id, { said, worked, failed }] of Object.entries(seen)) {
+    const feed = (tally[id] ??= {});
+    feed[said] = (feed[said] ?? 0) + minutes;
+    if (worked !== undefined) {
+      feed.worked = (feed.worked ?? 0) + worked;
+      feed.failed = (feed.failed ?? 0) + failed;
+    }
+  }
+}
+
 let timer = null;
 
 /** Returns the first pass, for tests. */
-export function startDailyRecord({ dir = path.join(ROOT, "data", "daily"), read = gather, sampleMs = SAMPLE_MS } = {}) {
+export function startDailyRecord({ dir = path.join(ROOT, "data", "daily"), read = gather, sampleMs = SAMPLE_MS, feedMs = FEED_MS, look = sampleFeeds } = {}) {
   if (timer) return;
   const stateFile = path.join(dir, "state.json");
   let state = null, lastCpu = process.cpuUsage(), lastAt = Date.now(), busy = false, wroteFor = null;
@@ -348,6 +380,19 @@ export function startDailyRecord({ dir = path.join(ROOT, "data", "daily"), read 
       busy = false;
     }
   };
+
+  let lookedAt = Date.now();
+  const watch = () => {
+    try {
+      if (!state) return; // still starting; the gap is counted as unknown
+      const at = Date.now();
+      addFeedMinutes((today().feeds ??= {}), look(at), at - lookedAt, feedMs);
+      lookedAt = at;
+    } catch (error) {
+      console.warn("[daily-record] feeds not read:", error?.message || error);
+    }
+  };
+  setInterval(watch, feedMs).unref?.();
 
   timer = setInterval(tick, sampleMs);
   timer.unref?.();

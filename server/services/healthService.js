@@ -42,8 +42,24 @@ const FEEDS = {
   ai: { label: "AI briefings", kind: "on-demand", failThreshold: 2 },
   tts: { label: "Text-to-speech", kind: "on-demand", failThreshold: 2 },
   vision: { label: "Photo check", kind: "on-demand", failThreshold: 3 },
-  commute: { label: "Commute times", kind: "on-demand", failThreshold: 3 }
+  commute: { label: "Commute times", kind: "on-demand", failThreshold: 3 },
+
+  /* Watched since 2027-01, and NOT on the wall: getHealth() leaves them out, so what the wall
+     shows did not change. The first three push to the phone; the rest are history only.
+     `burstMs`: one page asks for many photos at once, and one blip must not read as many. */
+  photos: { label: "Photo library", kind: "on-demand", failThreshold: 3, burstMs: 60_000, wall: false },
+  // The agent posts the room's loudness every second, so its silence is the fault.
+  mic: { label: "Microphone", kind: "heartbeat", staleMs: 5 * 60 * 1000, wall: false },
+  stt: { label: "Speech-to-text", kind: "on-demand", failThreshold: 3, wall: false },
+  plex: { label: "Plex", kind: "on-demand", failThreshold: 3, wall: false, notify: false },
+  radar: { label: "Radar", kind: "on-demand", failThreshold: 3, wall: false, notify: false },
+  fuel: { label: "Fuel prices", kind: "on-demand", failThreshold: 3, wall: false, notify: false },
+  news: { label: "News", kind: "on-demand", failThreshold: 3, wall: false, notify: false },
+  recipes: { label: "Recipes", kind: "on-demand", failThreshold: 3, wall: false, notify: false }
 };
+export const FEED_IDS = Object.freeze(Object.keys(FEEDS));
+// An on-demand answer older than this says nothing about now.
+const EVIDENCE_MS = 60 * 60 * 1000;
 
 // Matches the eufy binary sensors the frontend popups key off — any one of
 // these firing proves the whole eufy-ws → HA → dashboard pipeline is alive.
@@ -65,6 +81,9 @@ function getFeedState(id) {
     state = {
       lastSuccessAt: null,
       lastFailureAt: null,
+      lastCountedAt: null,
+      worked: 0,
+      failed: 0,
       lastError: null,
       consecutiveFailures: 0,
       level: "ok",
@@ -82,6 +101,7 @@ export function reportSuccess(feedId) {
   if (!FEEDS[feedId]) return;
   const state = getFeedState(feedId);
   state.lastSuccessAt = Date.now();
+  state.worked += 1;
   state.consecutiveFailures = 0;
   state.lastError = null;
 }
@@ -89,8 +109,14 @@ export function reportSuccess(feedId) {
 export function reportFailure(feedId, message) {
   if (!FEEDS[feedId]) return;
   const state = getFeedState(feedId);
-  state.lastFailureAt = Date.now();
-  state.consecutiveFailures += 1;
+  const now = Date.now();
+  state.lastFailureAt = now;
+  state.failed += 1;
+  const sameBurst = state.consecutiveFailures > 0 && now - state.lastCountedAt < (FEEDS[feedId].burstMs ?? 0);
+  if (!sameBurst) {
+    state.consecutiveFailures += 1;
+    state.lastCountedAt = now;
+  }
   state.lastError = message || "unknown error";
 }
 
@@ -250,6 +276,62 @@ function evaluateFeed(id) {
   return { level: "ok", detail: null };
 }
 
+/**
+ * What can be SAID about a feed right now, for the record: healthy, warning, failing or unknown.
+ * Not the same question as its level. A level starts at "ok" and stays there when nothing was ever
+ * asked, when HA is off, or when a sensor does not exist; the wall is right to keep quiet then, and
+ * a record that called it healthy would be inventing evidence. Pure; exported for the spec.
+ */
+export function historyState({ kind, level, state = {}, connected = true, present = true, upMs = 0, staleMs = 0, now = Date.now() }) {
+  const said = { ok: "healthy", warn: "warning", error: "failing" }[level] ?? "unknown";
+  if (kind === "link") return !connected && upMs < staleMs && !state.everConnected ? "unknown" : said;
+  if (!connected || !present) return "unknown"; // it was HA's to tell, and HA is not telling
+  if (kind === "on-demand") {
+    const last = Math.max(state.lastSuccessAt ?? 0, state.lastFailureAt ?? 0);
+    if (!last || now - last > EVIDENCE_MS) return "unknown";
+  }
+  // Nothing heard since this process started, and too soon to call that a fault.
+  if (kind === "heartbeat" && !state.lastSuccessAt && !state.consecutiveFailures && said === "healthy") return "unknown";
+  return said === "healthy" && state.consecutiveFailures > 0 ? "warning" : said;
+}
+
+/** Every feed's state for the record, and the calls made since the last look. Never throws: a feed
+ *  that cannot be judged is unknown, and costs no other feed its answer. */
+export function sampleFeeds(now = Date.now()) {
+  const out = {};
+  for (const [id, config] of Object.entries(FEEDS)) {
+    const state = getFeedState(id);
+    let said = "unknown";
+    try {
+      const viaHa = ["state", "bom", "coverage"].includes(config.kind) || id === "motion";
+      const entity = config.entity ? haManager?.getState(config.entity) : null;
+      // The whole verdict, not the wall's: a camera somebody acknowledged is still silent.
+      const coverageNow = config.kind === "coverage" && haManager ? getMotionCoverage() : null;
+      said = historyState({
+        kind: id === "ha" ? "link" : config.kind,
+        level: (coverageNow ?? evaluateFeed(id)).level,
+        state: id === "ha" ? { everConnected: haLastEventAt !== null } : state,
+        connected: id === "ha" || viaHa ? Boolean(haManager) && haConnected : true,
+        present: coverageNow ? coverageNow.cameras.length > 0
+          : config.entity ? Boolean(entity) && !(config.kind === "state" && !["on", "off"].includes(entity.state)) : true,
+        upMs: now - startedAt,
+        staleMs: config.staleMs,
+        now
+      });
+      if (id === "ha" && !haManager) said = "unknown";
+    } catch (error) {
+      console.warn(`[health] ${id} could not be judged for the record:`, error?.message || error);
+    }
+    out[id] = { said };
+    if (config.kind === "on-demand") {
+      out[id].worked = state.worked;
+      out[id].failed = state.failed;
+      state.worked = state.failed = 0;
+    }
+  }
+  return out;
+}
+
 export function inQuietHours(date = new Date()) {
   const hour = date.getHours();
   return hour >= QUIET_START_HOUR || hour < QUIET_END_HOUR;
@@ -308,15 +390,20 @@ async function handleTransitions(id, level, detail) {
 
 async function evaluateAll() {
   for (const id of Object.keys(FEEDS)) {
-    const { level, detail } = evaluateFeed(id);
-    await handleTransitions(id, level, detail);
+    try {
+      const { level, detail } = evaluateFeed(id);
+      await handleTransitions(id, level, detail);
+    } catch (error) {
+      // One feed that cannot be judged must not blind the watchdog to the feeds after it.
+      console.error(`[health] ${id} could not be evaluated:`, error?.message || error);
+    }
   }
 }
 
 export function getHealth() {
   const levels = { ok: 0, warn: 1, error: 2 };
   let overall = "ok";
-  const feeds = Object.entries(FEEDS).map(([id, config]) => {
+  const feeds = Object.entries(FEEDS).filter(([, config]) => config.wall !== false).map(([id, config]) => {
     const state = getFeedState(id);
     // A state or coverage feed accumulates no history, so read it LIVE.
     // Otherwise a fresh boot — or a look between the one-minute eval ticks —

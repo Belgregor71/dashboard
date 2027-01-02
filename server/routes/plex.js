@@ -1,6 +1,7 @@
 import express from "express";
 import https from "https";
 import { fetchWithTimeout } from "../utils/fetch.js";
+import { reportFailure, reportSuccess } from "../services/healthService.js";
 
 const router = express.Router();
 
@@ -192,6 +193,7 @@ router.get("/api/plex/sessions", async (_req, res) => {
     const agent = getPlexAgent(plexBaseUrl);
     const plexResponse = await fetchWithTimeout(url.toString(), { agent });
     if (!plexResponse.ok) {
+      reportFailure("plex", `HTTP ${plexResponse.status}`);
       const errorBody = await plexResponse.text();
       res.status(plexResponse.status).json({
         error: `Plex HTTP ${plexResponse.status}`,
@@ -200,11 +202,13 @@ router.get("/api/plex/sessions", async (_req, res) => {
       return;
     }
     const xmlText = await plexResponse.text();
+    reportSuccess("plex");
     /* Read per-request, not at module load: the kiosk's `.env` is edited and
        the service restarted, and a map frozen at import would need a deploy to
        change a room name. Parsing it is a handful of string splits. */
     res.json({ sessions: parsePlexSessions(xmlText, parseRoomMap(process.env.PLEX_ROOM_MAP)) });
   } catch (err) {
+    reportFailure("plex", "no answer");
     console.error("Plex proxy error:", err);
     res.status(500).json({ error: "Plex error", detail: err instanceof Error ? err.message : err });
   }

@@ -1,4 +1,5 @@
 import express from "express";
+import { reportFailure, reportSuccess } from "../services/healthService.js";
 
 const router = express.Router();
 
@@ -84,8 +85,10 @@ router.get("/api/fuel", async (_req, res) => {
   try {
     cache   = await queryFuelPrices();
     cacheAt = now;
+    reportSuccess("fuel");
     res.json(cache);
   } catch (err) {
+    reportFailure("fuel", "no prices"); // before the saved copy below, which is not an answer
     console.error("[fuel]", err.message);
     if (cache) return res.json(cache);
     res.status(502).json({ sites: [], error: err.message });

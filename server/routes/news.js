@@ -1,5 +1,6 @@
 import express from "express";
 import { fetchWithTimeout } from "../utils/fetch.js";
+import { reportFailure, reportSuccess } from "../services/healthService.js";
 
 const router = express.Router();
 
@@ -25,12 +26,18 @@ router.get("/api/news", async (_req, res) => {
       headers: { "User-Agent": "FamilyDashboard/1.0" }
     });
     if (!response.ok) {
+      reportFailure("news", `HTTP ${response.status}`);
       res.status(502).json({ error: `RSS fetch failed: HTTP ${response.status}` });
       return;
     }
     const xml = await response.text();
-    res.json({ headlines: parseHeadlines(xml), source });
+    const headlines = parseHeadlines(xml);
+    // A page with no headlines in it is not the feed, whatever its status says.
+    if (headlines.length) reportSuccess("news");
+    else reportFailure("news", "no headlines");
+    res.json({ headlines, source });
   } catch (err) {
+    reportFailure("news", "no answer");
     res.status(500).json({ error: "News unavailable", detail: err instanceof Error ? err.message : String(err) });
   }
 });
