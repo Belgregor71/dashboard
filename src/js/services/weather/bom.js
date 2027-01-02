@@ -226,6 +226,10 @@ function warningDetail(item) {
 /** Past the Bureau's own expiry. No readable expiry is not expired: a warning is never dropped on a guess. */
 const hasExpired = (w, now) => Date.parse(w?.expiry_time) <= Number(now);
 
+/** A cancellation is not a warning, and the Bureau lists it until the old expiry, a day or more. Both its
+ *  phase and its title must say so: one marked cancelled but still worded as a warning stays (quietly). */
+const isCancellation = (w) => w?.phase === "cancelled" && /\bcancel/i.test(w.title);
+
 export function getBomWarnings(haStatesInput = null, now = new Date()) {
   const haStates = haStatesInput || {};
   const configured = normalizeEntityId(CONFIG.weather?.bom?.warningsEntityId);
@@ -234,7 +238,7 @@ export function getBomWarnings(haStatesInput = null, now = new Date()) {
   const state = getEntityState(haStates, warningsEntityId, "");
   const attrWarnings = getEntityAttr(haStates, warningsEntityId, "warnings", []);
   const listed = Array.isArray(attrWarnings) ? attrWarnings : [];
-  const items = listed.filter((item) => !hasExpired(item, now));
+  const items = listed.filter((item) => !hasExpired(item, now) && !isCancellation(item));
   const messages = items
     .map((item) => (typeof item === "string" ? item : item?.title || item?.message || ""))
     .filter(Boolean);
