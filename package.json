@@ -1,7 +1,7 @@
 {
   "name": "family-dashboard",
   "version": "1.0.0",
-  "description": "Raspberry Pi smart home dashboard",
+  "description": "Smart home dashboard for a GMKtec G11 wall display",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
