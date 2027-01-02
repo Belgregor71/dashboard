@@ -38,7 +38,7 @@ let litUntil = 0;
 // dotenv.config(), so a module-level process.env read is frozen to its default
 // and the documented knob is silently unsettable (the KOKORO_VOICE /
 // TTS_CACHE_MAX_BYTES trap, twice over).
-function offWindow() {
+export function offWindow() {
   const start = String(process.env.DISPLAY_OFF_START ?? "21:00");
   const end   = String(process.env.DISPLAY_OFF_END   ?? "05:00");
   return { start, end };

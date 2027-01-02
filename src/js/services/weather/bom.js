@@ -223,14 +223,18 @@ function warningDetail(item) {
   };
 }
 
-export function getBomWarnings(haStatesInput = null) {
+/** Past the Bureau's own expiry. No readable expiry is not expired: a warning is never dropped on a guess. */
+const hasExpired = (w, now) => Date.parse(w?.expiry_time) <= Number(now);
+
+export function getBomWarnings(haStatesInput = null, now = new Date()) {
   const haStates = haStatesInput || {};
   const configured = normalizeEntityId(CONFIG.weather?.bom?.warningsEntityId);
   const warningsEntityId = configured || autoDetectEntityId(haStates, "warning|alert|bom");
   bomLog("warnings entity", { configured, resolved: warningsEntityId || "(none)" });
   const state = getEntityState(haStates, warningsEntityId, "");
   const attrWarnings = getEntityAttr(haStates, warningsEntityId, "warnings", []);
-  const items = Array.isArray(attrWarnings) ? attrWarnings : [];
+  const listed = Array.isArray(attrWarnings) ? attrWarnings : [];
+  const items = listed.filter((item) => !hasExpired(item, now));
   const messages = items
     .map((item) => (typeof item === "string" ? item : item?.title || item?.message || ""))
     .filter(Boolean);
@@ -239,7 +243,8 @@ export function getBomWarnings(haStatesInput = null) {
      FIRST STRUCTURED warning, which is the one `summary` names in every shape
      the live entity actually produces. Read them as a pair, never by index. */
   const details = items.map(warningDetail).filter(Boolean);
-  const summary = messages[0] || (state && state !== "0" ? String(state) : "");
+  // The state is a count: once a list has expired away, "1" is not a warning to put on the wall.
+  const summary = messages[0] || (!listed.length && state && state !== "0" ? String(state) : "");
   return {
     warningsEntityId,
     summary,
@@ -259,7 +264,7 @@ export function hailWarned(haStates, outlook, now = new Date()) {
   const attr = haStates?.[getBomWarnings(haStates).warningsEntityId]?.attributes?.warnings;
   return (Array.isArray(attr) ? attr : []).some((w) =>
     w?.type === "severe_thunderstorm_warning" && w.phase !== "cancelled" &&
-    !(Date.parse(w.expiry_time) <= Number(now)) &&
+    !hasExpired(w, now) &&
     /\bhail/i.test([w.title, w.phenomena_summary, w.summary, w.details, outlook?.extended].flat().join(" ")));
 }
 

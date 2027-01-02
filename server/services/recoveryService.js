@@ -1,5 +1,6 @@
 import { haPost } from "../ha/haRest.js";
-import { getHealth, sendPush, inQuietHours } from "./healthService.js";
+import { getHealth, getMotionCoverage, sendPush, inQuietHours } from "./healthService.js";
+import { isAcknowledged } from "./unresolved.js";
 import { getEufyStatus, reconnectEufyDriver } from "./eufyWs.js";
 
 // Self-healing for the motion→wake→popup pipeline. The watchdog
@@ -22,6 +23,7 @@ const EUFY_CHECK_EVERY_EVALS = 10;      // probe push lane every ~10 min
 const EUFY_RECONNECT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 const EUFY_UNREACHABLE_NOTIFY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 const RECOVERY_LOG_MAX = 50;
+const MAX_FUTILE_RECONNECTS = 3;        // per camera, then it is a job for a person
 
 // Only cameras whose motion feeds the dashboard's wake/popup features.
 // Indoor cams (piano room, tilt-pan) are deliberately off — do NOT add them.
@@ -51,6 +53,8 @@ const switchState = new Map(); // entityId → { offEvals, lastRearmAt }
 let lastEufyReconnectAt = 0;
 let lastEufyUnreachableNotifyAt = 0;
 let eufyCheckInFlight = false;
+// shortcut: in memory, so a dashboard restart grants three more tries; persist it if restarts make that noisy.
+const futile = new Map(); // cameraId → { count, at } of reconnects made while it was silent
 
 export function getRecoveryLog() {
   return recoveryLog;
@@ -123,9 +127,39 @@ function feedLevel(id) {
  * for it to escalate would rebuild the delay that made the 2026-08-08 outage
  * a 22-hour one. The reconnect is seconds long and cooled down 6h either way.
  */
-function coverageWantsRepair() {
-  const level = feedLevel("motionCoverage");
-  return level === "warn" || level === "error";
+function silentCameras() {
+  return getMotionCoverage().cameras.filter((c) => c.level !== "ok" && !isAcknowledged(`camera-silent:${c.id}`));
+}
+
+/**
+ * Which silent cameras a reconnect has not already failed to bring back.
+ *
+ * "driver=true push=true" says the driver came back, not the camera: a reconnect can
+ * read ok while the camera stays silent. So the camera is the judge. One that has
+ * moved since its last reconnect is forgiven; one that has not after MAX_FUTILE_RECONNECTS is
+ * left for a person. Mutates `tries` only to forgive. Exported for the spec.
+ */
+export function worthReconnecting(cameras, tries, now = Date.now()) {
+  return cameras.filter((camera) => {
+    const tried = tries.get(camera.id);
+    if (tried && camera.silentMs < now - tried.at) tries.delete(camera.id);
+    return (tries.get(camera.id)?.count ?? 0) < MAX_FUTILE_RECONNECTS;
+  });
+}
+
+/** Count a reconnect against every camera that was silent for it. Exported for the spec. */
+export function noteReconnect(cameras, tries, now = Date.now()) {
+  for (const { id } of cameras) tries.set(id, { ...tries.get(id), count: (tries.get(id)?.count ?? 0) + 1, at: now });
+}
+
+/** Cameras to report as beyond a reconnect: out of tries, the last one had its full wait, not yet said. Exported for the spec. */
+export function newlyGivenUp(cameras, tries, now = Date.now()) {
+  return cameras.filter(({ id }) => {
+    const tried = tries.get(id);
+    if (!(tried?.count >= MAX_FUTILE_RECONNECTS) || tried.said || now - tried.at < EUFY_RECONNECT_COOLDOWN_MS) return false;
+    tried.said = true;
+    return true;
+  });
 }
 
 async function evaluateEufyPushLane() {
@@ -150,7 +184,15 @@ async function evaluateEufyPushLane() {
     }
 
     const canaryError = feedLevel("motion") === "error";
-    const coverageFault = coverageWantsRepair();
+    const silent = silentCameras();
+    const repairable = worthReconnecting(silent, futile);
+    const coverageFault = repairable.length > 0;
+    const givenUp = newlyGivenUp(silent, futile);
+    if (givenUp.length) {
+      const names = givenUp.map((c) => c.label).join(", ");
+      record("eufy-push", `reconnecting did not bring back ${names}`, false, "no more tries; check the camera's own motion settings");
+      await notify("Dashboard self-heal", `${names}: still no motion after ${MAX_FUTILE_RECONNECTS} reconnects, so I've stopped trying. Check the camera's own motion settings.`);
+    }
     const pushDown = !status.pushConnected || !status.driverConnected;
     if (!pushDown && !canaryError && !coverageFault) return;
     if (Date.now() - lastEufyReconnectAt < EUFY_RECONNECT_COOLDOWN_MS) return;
@@ -161,18 +203,19 @@ async function evaluateEufyPushLane() {
     // than "nothing has fired in two days".
     let reason = "motion canary stale";
     if (pushDown) reason = `driver=${status.driverConnected} push=${status.pushConnected}`;
-    else if (coverageFault) reason = getHealth().feeds.find((f) => f.id === "motionCoverage")?.detail
-      || "camera coverage diverged";
+    else if (coverageFault) reason = `${repairable.map((c) => c.label).join(", ")} silent`;
     record("eufy-push", "driver reconnect attempt", true, reason);
 
     try {
       const after = await reconnectEufyDriver();
       const ok = after.driverConnected && after.pushConnected;
       record("eufy-push", "driver reconnect result", ok, `driver=${after.driverConnected} push=${after.pushConnected}`);
+      // A reconnect that did not connect says nothing about the cameras, so it is not held against them.
+      if (ok) noteReconnect(silent, futile);
       await notify(
         "Dashboard self-heal",
         ok
-          ? `Eufy push lane looked dead (${reason}) — reconnected the driver, push is back.`
+          ? `Eufy push lane looked dead (${reason}) — the driver is reconnected. Whether the cameras are back shows at their next motion.`
           : `Eufy push lane looked dead (${reason}) — driver reconnect did NOT restore it; the eufy-ws container may need a restart or image update.`
       );
     } catch (error) {

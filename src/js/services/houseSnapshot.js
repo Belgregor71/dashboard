@@ -642,7 +642,7 @@ export function houseSnapshot({
      `cameraTriggerFrom` below genuinely wants the array (it iterates and reads
      `e.entity_id`), which is why both shapes are built at the top and why
      getting this wrong was easy. */
-  const bom = haLive ? getBomWarnings(byId) : null;
+  const bom = haLive ? getBomWarnings(byId, now) : null;
   /* Gated to match focusHero.js:120, and the gate is part of the fix rather
      than a separate change: `features.robotCandidate` is default-off, so
      repairing the shape without it would flip a feature on by side effect —

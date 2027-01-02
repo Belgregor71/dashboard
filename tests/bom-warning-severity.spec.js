@@ -37,6 +37,9 @@ const SEVERE_LAND_WARNING = {
   expiry_time: "2026-09-06T09:00:00Z"
 };
 
+/** When the fixtures were current: before every expiry below. */
+const READ_AT = new Date("2026-09-05T22:20:00Z");
+
 const statesWith = (...warnings) => ({
   "sensor.nudgee_warnings": {
     entity_id: "sensor.nudgee_warnings",
@@ -45,10 +48,32 @@ const statesWith = (...warnings) => ({
   }
 });
 
+/* ── A warning past its own expiry is not a warning ──────────────────────── */
+
+test("an expired warning is dropped, a current one beside it is kept", () => {
+  const between = new Date("2026-09-06T05:00:00Z"); // marine expired at 00:00, land runs to 09:00
+  const { summary, count, details } = getBomWarnings(statesWith(LIVE_MARINE_WARNING, SEVERE_LAND_WARNING), between);
+  expect(summary).toBe("Severe Thunderstorm Warning for Brisbane");
+  expect(count).toBe(1);
+  expect(details.map((d) => d.type)).toEqual(["severe_thunderstorm_warning"]);
+});
+
+test("when every warning has expired the wall gets silence, not the sensor's count", () => {
+  const after = new Date("2026-09-06T00:00:00Z");
+  expect(getBomWarnings(statesWith(LIVE_MARINE_WARNING), after)).toMatchObject({ summary: "", count: 0, top: null });
+});
+
+test("a warning whose expiry cannot be read is kept", () => {
+  for (const expiry_time of [undefined, null, "", "soon"]) {
+    expect(getBomWarnings(statesWith({ ...SEVERE_LAND_WARNING, expiry_time })).summary, String(expiry_time))
+      .toBe("Severe Thunderstorm Warning for Brisbane");
+  }
+});
+
 /* ── The reader keeps what BOM said ──────────────────────────────────────── */
 
 test("getBomWarnings preserves type, severity and area, not just the title", () => {
-  const { summary, top, details } = getBomWarnings(statesWith(LIVE_MARINE_WARNING));
+  const { summary, top, details } = getBomWarnings(statesWith(LIVE_MARINE_WARNING), READ_AT);
 
   expect(summary).toBe("Marine Wind Warning for Queensland");
   expect(details).toHaveLength(1);
@@ -67,7 +92,7 @@ test("a string-form warning yields a summary but no detail — absence, not a gu
   // Some integrations publish bare strings. There is no severity to read, so
   // `top` must be null and the ladder must fall back to the old behaviour
   // rather than invent a tier from the wording of the title.
-  const { summary, top, details } = getBomWarnings(statesWith("Flood Warning for the Brisbane River"));
+  const { summary, top, details } = getBomWarnings(statesWith("Flood Warning for the Brisbane River"), READ_AT);
 
   expect(summary).toBe("Flood Warning for the Brisbane River");
   expect(details).toEqual([]);
@@ -75,7 +100,7 @@ test("a string-form warning yields a summary but no detail — absence, not a gu
 });
 
 test("`details` is not index-aligned with `messages` and `top` still finds the structured one", () => {
-  const { messages, details, top } = getBomWarnings(statesWith("A bare string", LIVE_MARINE_WARNING));
+  const { messages, details, top } = getBomWarnings(statesWith("A bare string", LIVE_MARINE_WARNING), READ_AT);
 
   expect(messages).toHaveLength(2);
   expect(details).toHaveLength(1);
@@ -113,7 +138,7 @@ test("unknown or absent severity keeps the interrupt default — absence is neve
 /* ── The flag, in both directions ─────────────────────────────────────────── */
 
 test("flag OFF: the live marine warning is byte-identical to before", () => {
-  const { summary, top } = getBomWarnings(statesWith(LIVE_MARINE_WARNING));
+  const { summary, top } = getBomWarnings(statesWith(LIVE_MARINE_WARNING), READ_AT);
   const c = bomCandidate({ bomWarning: summary, bomWarningDetail: top });
 
   expect(c.score).toBe(95);
@@ -122,7 +147,7 @@ test("flag OFF: the live marine warning is byte-identical to before", () => {
 });
 
 test("flag ON: the live marine warning is demoted out of the interrupt band", () => {
-  const { summary, top } = getBomWarnings(statesWith(LIVE_MARINE_WARNING));
+  const { summary, top } = getBomWarnings(statesWith(LIVE_MARINE_WARNING), READ_AT);
   const c = bomCandidate({ bomWarning: summary, bomWarningDetail: top, bomSeverity: true });
 
   expect(c.score).toBe(45);
@@ -133,7 +158,7 @@ test("flag ON: the live marine warning is demoted out of the interrupt band", ()
 });
 
 test("flag ON: a severe LAND warning still takes the wall", () => {
-  const { summary, top } = getBomWarnings(statesWith(SEVERE_LAND_WARNING));
+  const { summary, top } = getBomWarnings(statesWith(SEVERE_LAND_WARNING), READ_AT);
   const c = bomCandidate({ bomWarning: summary, bomWarningDetail: top, bomSeverity: true });
 
   expect(c.score).toBe(95);
@@ -148,7 +173,7 @@ const heroInAmbient = (candidate) => {
 };
 
 test("AMBIENT: the demoted marine warning no longer lights an empty room", () => {
-  const { summary, top } = getBomWarnings(statesWith(LIVE_MARINE_WARNING));
+  const { summary, top } = getBomWarnings(statesWith(LIVE_MARINE_WARNING), READ_AT);
 
   // Before: the only interrupt candidate in the house, so it won an empty room.
   const before = heroInAmbient(bomCandidate({ bomWarning: summary, bomWarningDetail: top }));
@@ -164,7 +189,7 @@ test("AMBIENT: the demoted marine warning no longer lights an empty room", () =>
 });
 
 test("AMBIENT: a severe land warning still breaks through with the flag on", () => {
-  const { summary, top } = getBomWarnings(statesWith(SEVERE_LAND_WARNING));
+  const { summary, top } = getBomWarnings(statesWith(SEVERE_LAND_WARNING), READ_AT);
   const hero = heroInAmbient(
     bomCandidate({ bomWarning: summary, bomWarningDetail: top, bomSeverity: true })
   );
@@ -193,13 +218,13 @@ test("v2: with no severity sent, only the listed kinds are quietened", () => {
 });
 
 test("v2: a cancelled warning no longer seizes the wall, and is not hidden", () => {
-  const { top } = getBomWarnings(statesWith({ ...V2_STORM, phase: "cancelled" }));
+  const { top } = getBomWarnings(statesWith({ ...V2_STORM, phase: "cancelled" }), READ_AT);
   expect(top.title).toBe("Severe Thunderstorm Warning");
   expect(bomWarningTier(top)).toEqual({ score: 75, interrupt: false });
 });
 
 test("a storm listed after a surf warning is still the one named", () => {
-  const { details } = getBomWarnings(statesWith(V2_SURF, V2_STORM));
+  const { details } = getBomWarnings(statesWith(V2_SURF, V2_STORM), READ_AT);
   expect(details).toHaveLength(2);
   expect(loudestWarning(details).type).toBe("severe_thunderstorm_warning");
   expect(loudestWarning([])).toBeNull();
