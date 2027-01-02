@@ -62,6 +62,8 @@ data/conversations/
 # and this repo is public.
 data/unresolved.json
 data/weather-history.jsonl
+# The permanent daily record (services/dailyRecord.js). Household use, and this repo is public.
+data/daily/
 # Who was home, day by day (services/occupancyDays.js). It NAMES RESIDENTS and
 # this repo is public — the same reason data/unresolved.json above is ignored,
 # one notch stronger.

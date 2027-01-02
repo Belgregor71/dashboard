@@ -290,8 +290,9 @@ test.describe("the round trip", () => {
 /* ── On the wall ────────────────────────────────────────────────────────────
    The wall says what the SERVER read back, and nothing it merely asked for. */
 test.describe("wired to the wall", () => {
-  // Fixed far ahead so the spoken day is a date, whatever day the suite runs.
-  const START = new Date(2027, 9, 26, 15, 0);
+  // Always next year, so the spoken day is a date WITH its year, whatever day the suite runs.
+  const START = new Date(new Date().getFullYear() + 1, 9, 26, 15, 0);
+  const WEEKDAY = START.toLocaleDateString("en-AU", { weekday: "long" });
   const CONFIRMED = {
     state: "confirmed", calendar: "Home", title: "Dentist appointment", allDay: false,
     start: START.toISOString(), end: new Date(START.getTime() + 3_600_000).toISOString()
@@ -327,7 +328,7 @@ test.describe("wired to the wall", () => {
 
     expect(res).toMatchObject({ handled: true, lane: "local" });
     // The title the server read back, not the one the room said.
-    expect(await saidText(page)).toBe("Dentist appointment is on the Home calendar for Tuesday 26 October 2027 at 3 pm.");
+    expect(await saidText(page)).toBe(`Dentist appointment is on the Home calendar for ${WEEKDAY} 26 October ${START.getFullYear()} at 3 pm.`);
 
     expect(posts).toHaveLength(1);
     const sent = posts[0].body;

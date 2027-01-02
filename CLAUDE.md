@@ -68,7 +68,9 @@ happened; a glance at the wall did.
   Europe pool for globe tests), not only the default content.
 - **Clean up live probes.** Anything a probe injects into the production wall (fake
   arrivals, test cards) is cleared right after it runs, and the cleanup is confirmed off
-  the box — a fake "S5d's home" card was once left on the wall.
+  the box — a fake "S5d's home" card was once left on the wall. Run `window.__v3Probe()` in
+  the page first, every ten minutes: it keeps our testing out of the household's numbers
+  (`kiosk-eval`, `kiosk-drive` and `live-contrast` do it themselves).
 - During long sessions, commit working progress locally in small checkpoints — but don't push until verified, because pushing to main deploys to the live kiosk.
 - **After a deploy, state per deliverable whether it is DEPLOYED or merely COMMITTED**, and back the "deployed" half with something read off the live box — a screenshot, a CDP eval, a `curl` against `/api/…`, the deployed short SHA. Run `/verify-live` to do this against the session's own checklist; `/verify-push` covers the kiosk mechanics (bundle reload, contrast over the real photo, health). A typeface once shipped while the redesign it was part of did not, and the session reported the whole request as done.
 - **The CSP is ENFORCED on the G11** (`CSP_ENFORCE=1` in its `.env`, since 2026-09-13);

@@ -12,6 +12,7 @@ import { readHaConfig } from "./server/ha/haConfig.js";
 import { getHaWsManager } from "./server/ha/haWs.js";
 import { startHealthService } from "./server/services/healthService.js";
 import { startOccupancyDays } from "./server/services/occupancyDays.js";
+import { startDailyRecord } from "./server/services/dailyRecord.js";
 import { startRecoveryService } from "./server/services/recoveryService.js";
 import { startTtsWarmer } from "./server/services/ttsWarmer.js";
 import { startMemoryConsolidator } from "./server/services/conversationLog.js";
@@ -130,6 +131,8 @@ startRecoveryService({ manager: haEnabledForHealth ? getHaWsManager() : null });
    is asleep for. Inert without HA — a box with no person entities writes nothing
    rather than writing zeroes, and a day of zeroes reads as an empty house. */
 startOccupancyDays({ manager: haEnabledForHealth ? getHaWsManager() : null });
+// One permanent line per day, made from the counts below before they expire.
+if (process.env.DAILY_RECORD !== "0") startDailyRecord();
 /* Camera captions, field-scan #3 Phase 1 — shadow only, inert unless
    CAMERA_CAPTIONS=1. tilt_pan is left out: its snapshot route returns 500. */
 startCameraCaptions({

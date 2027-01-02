@@ -194,6 +194,9 @@ export function mergeDelta(census, delta) {
   }
 
   days[delta.day] = { entries, dwellMs, reasons, byDepth };
+  // Time under test (src/v3/core/probe.js). Absent on a day nobody tested.
+  const probeMs = (day.probeMs ?? 0) + (delta.probeMs ?? 0);
+  if (probeMs > 0) days[delta.day].probeMs = probeMs;
 
   // Prune by key, which sorts chronologically because the keys are ISO dates.
   // Oldest goes first, so a box that has been running for months holds a
@@ -251,6 +254,11 @@ router.post("/api/census/depth", loopbackOnly("The depth census"), async (req, r
     return res.status(400).json({ error: `expected entries and dwellMs as ${DEPTHS} non-negative numbers` });
   }
 
+  const probeMs = body.probeMs ?? 0;
+  if (typeof probeMs !== "number" || !(probeMs >= 0 && probeMs <= MAX_DWELL_DELTA)) {
+    return res.status(400).json({ error: "expected probeMs as a non-negative number" });
+  }
+
   const byDepth = readByDepth(body.byDepth);
   if (byDepth === MALFORMED) {
     return res.status(400).json({ error: `expected byDepth as ${DEPTHS} objects of reason counts` });
@@ -265,7 +273,7 @@ router.post("/api/census/depth", loopbackOnly("The depth census"), async (req, r
 
   const task = writeQueue.then(async () => {
     const census = await loadCensus();
-    const next = mergeDelta(census, { day, entries, dwellMs, reasons, byDepth });
+    const next = mergeDelta(census, { day, entries, dwellMs, reasons, byDepth, probeMs });
     await mkdir(CENSUS_DIR, { recursive: true });
     await writeFile(CENSUS_FILE, JSON.stringify(next), "utf8");
     return next;

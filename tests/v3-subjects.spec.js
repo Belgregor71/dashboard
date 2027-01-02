@@ -232,11 +232,12 @@ test("the year mounts the photographs and captions how long ago they were", asyn
   // The payload shape is the REAL one — localDateTime + city — because writing
   // this against the upstream API's field names is what shipped nine blank
   // captions to the wall.
+  const year = new Date().getFullYear(); // relative: fixed years went red on 1 January 2027
   const { pageErrors } = await bootV3(page, {
     "/api/immich/on-this-day": {
       assets: [
-        { id: "aaa", localDateTime: "2019-08-10T08:00:00Z", city: "Nudgee" },
-        { id: "bbb", localDateTime: "2025-08-10T08:00:00Z", city: null }
+        { id: "aaa", localDateTime: `${year - 7}-08-10T08:00:00Z`, city: "Nudgee" },
+        { id: "bbb", localDateTime: `${year - 1}-08-10T08:00:00Z`, city: null }
       ]
     }
   });

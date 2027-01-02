@@ -70,6 +70,8 @@ export default defineConfig({
       // A dev .env that turns camera captions on must not spawn a 7 GB model
       // under the suite, nor write captions of the real house from it.
       CAMERA_CAPTIONS: "",
+      // A test run must not write days into a real record.
+      DAILY_RECORD: "0",
       // Calendars were the one live upstream the suite still hit, and they made
       // it nondeterministic. arrival-card.spec's "byte-identical" case failed a
       // pre-push run on 2026-07-31 and passed 3/3 in isolation: the greeting
@@ -114,6 +116,12 @@ export default defineConfig({
       // and /api/weather/* returns its documented degraded shape, which the
       // contract tests already accept.
       OPEN_METEO_URL: "http://127.0.0.1:1/v1/forecast",
+      // With no location at all the weather route answers 200 with a blank
+      // reading, the house store replays that as fresh, and it hides the sky a
+      // spec supplies. A checkout without a .env (every git worktree) failed 7
+      // specs that way on 2027-01-02. The city centre, not the house.
+      WEATHER_LAT: "-27.47",
+      WEATHER_LON: "153.03",
       // The BOM fallback is default-off in production; keep it off here so the
       // suite exercises the same path the kiosk runs, and never reaches for the
       // live Home Assistant. Its mapping is covered by unit specs instead.

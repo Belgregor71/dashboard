@@ -1092,6 +1092,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
     consecutiveFailures += 1;
     showHeard(clean, "misheard");
     setFailure("misheard");
+    if (source === "mic") record("voice", "mic", "misheard");
 
     // Third strike escalates to the vocabulary instead of a third apology.
     // Never a third "sorry, I didn't catch that" — that is where a person
@@ -1228,7 +1229,10 @@ export function initVoice({ enabled: on = false, lat = null, lon = null } = {}) 
   stream.addEventListener("voice_transcript", (event) => {
     try {
       const { text, speaker } = JSON.parse(event.data);
-      if (text) submit(String(text).toLowerCase(), { source: "mic", speaker });
+      if (text) {
+        record("voice", "mic", "heard"); // a count: the words and the speaker are not kept
+        submit(String(text).toLowerCase(), { source: "mic", speaker });
+      }
     } catch { /* malformed frame — never throw into the stream */ }
   });
 
@@ -1245,6 +1249,7 @@ export function initVoice({ enabled: on = false, lat = null, lon = null } = {}) 
      the phase to idle. Raising it there would take the sweep off a voice the
      room can still hear and call the reply a failure while it is speaking. */
   stream.addEventListener("voice_unheard", () => {
+    if (!busy) record("voice", "mic", "unheard");
     if (!flag("voiceFailureCues") || busy) return;
     reportUnheard();
     /* The light alone reached nobody who was not looking (owner, 2026-10-24:
