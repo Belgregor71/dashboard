@@ -349,6 +349,7 @@ export function createSpeech({ rate = 0.92, volume = 1.0, onAudio = null, author
       audioUrl = URL.createObjectURL(blob);
       const audio = new Audio(audioUrl);
       audio.volume = volume;
+      if (excused) audio.excuse = true; // not the reply: the voice could not say it
       currentAudio = audio;
       currentAudioUrl = audioUrl;
       if (typeof onAudio === "function") {

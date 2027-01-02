@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import Anthropic from "@anthropic-ai/sdk";
 import { haPost } from "../ha/haRest.js";
 import { isLoopback, loopbackOnly } from "../middleware/security.js";
+import { voiceTiming } from "../services/voiceTiming.js";
 import { reportFailure, reportSuccess } from "../services/healthService.js";
 import {
   shapeAssistResponse,
@@ -571,7 +572,9 @@ router.post("/api/voice/transcript", (req, res) => {
      event without a speaker is byte-identical to before the lane existed. */
   const speaker = knownSpeaker(req.body?.speaker);
   reportSuccess("stt");
-  voiceBus.emit("transcript", speaker ? { text, source: "mic", speaker } : { text, source: "mic" });
+  // The page quotes `turn` back when it starts to answer (services/voiceTiming.js).
+  const turn = voiceTiming.text();
+  voiceBus.emit("transcript", speaker ? { text, source: "mic", turn, speaker } : { text, source: "mic", turn });
   return res.json({ ok: true });
 });
 
@@ -597,6 +600,7 @@ router.post("/api/voice/level", (req, res) => {
   if (typeof rms !== "number" || !Number.isFinite(rms) || rms < 0) {
     return res.status(400).json({ error: "rms must be a non-negative number" });
   }
+  voiceTiming.level();
   voiceBus.emit("level", { rms });
   return res.status(204).end();
 });
@@ -624,6 +628,26 @@ router.post("/api/voice/speaking", (req, res) => {
   speaking = on;
   voiceBus.emit("speaking", { speaking });
   return res.status(204).end();
+});
+
+// --- How long an answer took ---
+// Not read from `speaking` above: that is true for a doorbell, a timer or the
+// briefing too. Only the page knows which sound was the answer to which request.
+router.post("/api/voice/answer", (req, res) => {
+  if (!isLoopback(req)) return res.status(403).json({ error: "loopback only" });
+  const { turn, spoken, test } = req.body ?? {};
+  if (!Number.isInteger(turn) || typeof spoken !== "boolean") {
+    return res.status(400).json({ error: "turn must be an integer and spoken a boolean" });
+  }
+  voiceTiming.answer({ turn, spoken, test: test === true });
+  return res.status(204).end();
+});
+
+// The last few requests' durations, for checking against a recording.
+router.get("/api/voice/timing", (req, res) => {
+  if (!isLoopback(req)) return res.status(403).json({ error: "loopback only" });
+  res.set("Cache-Control", "no-store");
+  return res.json({ recent: voiceTiming.recent() });
 });
 
 // --- Sound as presence ---

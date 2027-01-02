@@ -146,14 +146,14 @@ test.describe("POST /api/voice/transcript — the speaker rides the kiosk event,
 
   test("a household name is passed through", async ({ request, voiceBus }) => {
     const payload = await frameFor(request, { text: "zzz speaker probe one", speaker: "Greg" });
-    expect(payload).toEqual({ text: "zzz speaker probe one", source: "mic", speaker: "Greg" });
+    expect(payload).toEqual({ text: "zzz speaker probe one", source: "mic", turn: expect.any(Number), speaker: "Greg" });
   });
 
   test("an outsider and an absent speaker both produce the event exactly as before", async ({ request, voiceBus }) => {
     expect(await frameFor(request, { text: "zzz speaker probe two", speaker: "Mallory" }))
-      .toEqual({ text: "zzz speaker probe two", source: "mic" });
+      .toEqual({ text: "zzz speaker probe two", source: "mic", turn: expect.any(Number) });
     expect(await frameFor(request, { text: "zzz speaker probe three" }))
-      .toEqual({ text: "zzz speaker probe three", source: "mic" });
+      .toEqual({ text: "zzz speaker probe three", source: "mic", turn: expect.any(Number) });
   });
 });
 

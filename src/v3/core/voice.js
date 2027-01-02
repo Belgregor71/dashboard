@@ -30,6 +30,7 @@ import { speak, silence, createSpeech, setSpeakingObserver } from "../../js/core
 import { liveVoice } from "./cast.js";
 import { castAsk } from "../../js/services/castAsk.js";
 import { setPhase, setFailure, trackSpeech } from "./presence-light.js";
+import { probing } from "./probe.js";
 import { deepen, sustain, setDepth, getDepth, DEPTH } from "./depth.js";
 import { activeSubject, clearSubject, showSubject } from "../subjects/index.js";
 import { clipsAreOff } from "../subjects/dog-video.js";
@@ -188,6 +189,31 @@ function hideHeard() {
    🔑 A rule enforced by a helper is only enforced on the callers that use it.
    `renderGlance()` in attention.js is the other writer of this node and it goes
    through setSaidText; these two must not disagree about the same element. */
+/* The request being answered, as `{ id, told }`; null for one that did not come
+   from the microphone. The server times it: this only says when, and only once. */
+let asked = null;
+
+function tellAnswer(ask, spoken) {
+  if (!ask || ask.told) return;
+  ask.told = true;
+  fetch("/api/voice/answer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ turn: ask.id, spoken, ...(probing() && { test: true }) }),
+    keepalive: true
+  }).catch(() => {});
+}
+
+/** For the two places an answer is spoken from, and nothing else: a doorbell, a
+ *  timer, the briefing or a video's own sound never comes through here. */
+function answerAudio() {
+  const ask = asked;
+  return (audio) => {
+    trackSpeech(audio);
+    if (ask && !audio.excuse) audio.addEventListener("playing", () => tellAnswer(ask, true), { once: true });
+  };
+}
+
 function say(text, refs, opts = {}) {
   const turn = turnGen;
   const settle = () => { if (turn === turnGen) setPhase("idle"); };
@@ -197,7 +223,7 @@ function say(text, refs, opts = {}) {
   record("spoke", "voice", "said");
   // The sweep is driven by real playback position, so it arrives at the last
   // word rather than at a guess about it.
-  return speak(text, { author: "voice", ...opts, onAudio: (audio) => trackSpeech(audio) })
+  return speak(text, { author: "voice", ...opts, onAudio: answerAudio() })
     .then(settle, settle);
 }
 
@@ -692,7 +718,7 @@ function handleDogShow(intent) {
 /**
  * One turn. Returns { handled, lane }.
  */
-export async function submit(text, { source = "unknown", speaker = null } = {}) {
+export async function submit(text, { source = "unknown", speaker = null, id = null } = {}) {
   const clean = String(text ?? "").trim();
   if (!enabled || !clean) return { handled: false };
   const replacing = busy;
@@ -705,6 +731,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
 
   busy = true;
   const turn = ++turnGen;
+  const ask = asked = Number.isInteger(id) ? { id, told: false } : null;
   turnAbort?.abort();
   const { signal } = turnAbort = new AbortController();
   /** Every await below goes through this, so a replaced turn does nothing more. */
@@ -1046,7 +1073,7 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
     if (flag("voiceStreaming")) {
       setPhase("speaking");
       deepen(DEPTH.GLANCE, "voice-converse");
-      const speech = createSpeech({ author: "voice", onAudio: (audio) => trackSpeech(audio), ...liveVoice() });
+      const speech = createSpeech({ author: "voice", onAudio: answerAudio(), ...liveVoice() });
       const { reply, spoke, toolFailed } = await live(converseStreamed(body, speech, signal));
       speech.close();
       await live(speech.done);             // let the queue finish what it is saying
@@ -1113,7 +1140,11 @@ export async function submit(text, { source = "unknown", speaker = null } = {}) 
     if (turn !== turnGen) return { handled: false, reason: "replaced" };
     throw err;
   } finally {
-    if (turn === turnGen) busy = false;
+    if (turn === turnGen) {
+      busy = false;
+      asked = null;
+      tellAnswer(ask, false); // unless it already spoke; a replaced request says nothing
+    }
   }
 }
 
@@ -1228,10 +1259,10 @@ export function initVoice({ enabled: on = false, lat = null, lon = null } = {}) 
   }
   stream.addEventListener("voice_transcript", (event) => {
     try {
-      const { text, speaker } = JSON.parse(event.data);
+      const { text, speaker, turn } = JSON.parse(event.data);
       if (text) {
         record("voice", "mic", "heard"); // a count: the words and the speaker are not kept
-        submit(String(text).toLowerCase(), { source: "mic", speaker });
+        submit(String(text).toLowerCase(), { source: "mic", speaker, id: turn });
       }
     } catch { /* malformed frame — never throw into the stream */ }
   });

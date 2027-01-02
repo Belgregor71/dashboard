@@ -9,6 +9,7 @@ import { readLogged, RETENTION_MS } from "../routes/presentations.js";
 import { readCpuTemperature } from "../routes/system.js";
 import { houseDay } from "./occupancyDays.js";
 import { FEED_IDS, sampleFeeds } from "./healthService.js";
+import { voiceTiming } from "./voiceTiming.js";
 
 /* ═══ THE PERMANENT DAILY RECORD ═════════════════════════════════════════════
    One line per day in data/daily/daily.jsonl, kept for ever. The counts and the
@@ -32,6 +33,9 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const DAY_MS = 86_400_000;
 const SAMPLE_MS = 5 * 60_000;
 const FEED_MS = 60_000;
+/* Milliseconds: under the first is fast, under the second medium, the rest slow. A change here
+   changes what every later day's counts mean, so `typicalMs` and `slowestMs` go beside them. */
+export const VOICE_BANDS = { stopToText: [1000, 2000], textToSound: [1000, 3000] };
 export const FEED_STATES = ["healthy", "warning", "failing", "unknown"];
 /* Not midnight: an item can stay up past it and is only logged when it closes.
    In 91 days of the log one was still up at 00:15 and none at 04:00. */
@@ -55,6 +59,7 @@ const KEYS = new Set([
   "wall", "minutes", "pageMinutes", "testingMinutes", ...DEPTH_NAMES,
   "items", "shown", "glassMinutes", "offered", "spoken", "other", ...SOURCES,
   "voice", "requests", "unheard", "misheard", "commandsMatched", "responseTime",
+  "stopToText", "textToSound", "fast", "medium", "slow", "typicalMs", "slowestMs", "noSpokenAnswer", "notKnown",
   "feeds", ...FEED_IDS, ...FEED_STATES, "worked", "failed", "machine", "serverMemMb", "serverCpuPct", "hostMemPct", "hostLoadPct", "tempC", "typical", "worst",
   "restarts", "planned", "unplanned"
 ]);
@@ -175,6 +180,22 @@ export function buildRow(day, { depth, features, rows, machine = null, since = n
   const tally = (test) => Object.entries(counts ?? {}).reduce((a, [k, n]) => (test(k) ? a + n : a), 0);
   const mic = (outcome) => metric(counts?.[`voice:mic:${outcome}`] ?? 0, counts ? sinceQ : "missing");
 
+  /* ── How long the voice took: durations and counts, never which request or when ── */
+  const spoke = machine?.voice;
+  const voiceQ = !spoke?.minutes ? "missing" : (spoke.minutes * 60_000) / DAY_MS >= WHOLE_DAY ? "measured" : "partial";
+  const bands = (ms, [fast, medium]) => ({
+    fast: ms.filter((x) => x < fast).length,
+    medium: ms.filter((x) => x >= fast && x < medium).length,
+    slow: ms.filter((x) => x >= medium).length,
+    typicalMs: ms.length ? median(ms) : null, // no requests has no typical time, and never 0
+    slowestMs: ms.length ? Math.max(...ms) : null
+  });
+  const responseTime = voiceQ === "missing" ? { stopToText: missing, textToSound: missing } : {
+    // Estimated whatever the day: how long the microphone waited is assumed, not seen.
+    stopToText: metric(bands(spoke.text, VOICE_BANDS.stopToText), "estimated"),
+    textToSound: metric({ ...bands(spoke.sound, VOICE_BANDS.textToSound), noSpokenAnswer: spoke.silent, notKnown: spoke.unknown }, voiceQ)
+  };
+
   /* ── The feeds: minutes of the day in each state ──
      Minutes nobody was watching (a restart, a hang) are added to unknown, never to healthy. */
   const watched = machine?.feeds ?? {};
@@ -216,7 +237,7 @@ export function buildRow(day, { depth, features, rows, machine = null, since = n
       unheard: mic("unheard"),
       misheard: mic("misheard"),
       commandsMatched: metric(tally((k) => /^intent:.*:matched$/.test(k)), offeredQ),
-      responseTime: missing // Phase 1 E
+      responseTime
     },
     feeds: metric(feeds, feedsQ),
     machine: {
@@ -325,10 +346,20 @@ export function addFeedMinutes(tally, seen, elapsedMs, everyMs = FEED_MS) {
   }
 }
 
+/** Add what the voice did since the last look. Sorted, so the order of the day's requests is not kept. */
+export function addVoiceTimes(tally, seen, elapsedMs, everyMs = FEED_MS) {
+  const sorted = (a = [], b) => [...a, ...b].sort((x, y) => x - y);
+  tally.minutes = (tally.minutes ?? 0) + (elapsedMs > 0 && elapsedMs <= everyMs * 2 ? elapsedMs / 60_000 : 0);
+  tally.text = sorted(tally.text, seen.text);
+  tally.sound = sorted(tally.sound, seen.sound);
+  tally.silent = (tally.silent ?? 0) + seen.silent;
+  tally.unknown = (tally.unknown ?? 0) + seen.unknown;
+}
+
 let timer = null;
 
 /** Returns the first pass, for tests. */
-export function startDailyRecord({ dir = path.join(ROOT, "data", "daily"), read = gather, sampleMs = SAMPLE_MS, feedMs = FEED_MS, look = sampleFeeds } = {}) {
+export function startDailyRecord({ dir = path.join(ROOT, "data", "daily"), read = gather, sampleMs = SAMPLE_MS, feedMs = FEED_MS, look = sampleFeeds, voice = voiceTiming.take } = {}) {
   if (timer) return;
   const stateFile = path.join(dir, "state.json");
   let state = null, lastCpu = process.cpuUsage(), lastAt = Date.now(), busy = false, wroteFor = null;
@@ -382,15 +413,15 @@ export function startDailyRecord({ dir = path.join(ROOT, "data", "daily"), read 
   };
 
   let lookedAt = Date.now();
+  const each = (what, fn) => {
+    try { fn(); } catch (error) { console.warn(`[daily-record] ${what} not read:`, error?.message || error); }
+  };
   const watch = () => {
-    try {
-      if (!state) return; // still starting; the gap is counted as unknown
-      const at = Date.now();
-      addFeedMinutes((today().feeds ??= {}), look(at), at - lookedAt, feedMs);
-      lookedAt = at;
-    } catch (error) {
-      console.warn("[daily-record] feeds not read:", error?.message || error);
-    }
+    if (!state) return; // still starting; the gap is counted as unknown
+    const at = Date.now(), elapsed = at - lookedAt;
+    lookedAt = at;
+    each("feeds", () => addFeedMinutes((today().feeds ??= {}), look(at), elapsed, feedMs));
+    each("voice times", () => addVoiceTimes((today().voice ??= {}), voice(), elapsed, feedMs));
   };
   setInterval(watch, feedMs).unref?.();
 
