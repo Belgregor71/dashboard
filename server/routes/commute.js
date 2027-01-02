@@ -20,6 +20,8 @@
 
 import express from "express";
 import { fetchWithTimeout } from "../utils/fetch.js";
+import { reportSuccess, reportFailure } from "../services/healthService.js";
+import { isWithinOffWindow, offWindow } from "./display.js";
 
 const router = express.Router();
 
@@ -180,12 +182,23 @@ router.get("/api/commute/all", async (_req, res) => {
     return;
   }
 
+  /* The store polls this round the clock. TomTom refused every route at the end of Oct, Nov and
+     Dec 2026 until 00:00 UTC on the 1st, so nothing is asked while the panel is off. Null legs,
+     not the last answer: the page keeps its own last reading and knows how old it is. */
+  const { start, end } = offWindow();
+  if (isWithinOffWindow(new Date(now), start, end)) {
+    res.json({ legs: legs.map(({ id, label }) => ({ id, label, seconds: null, trafficDelaySeconds: null })) });
+    return;
+  }
+
+  let lastError = null;
   const results = await Promise.all(legs.map(async (leg) => {
     try {
       const drive = await driveTime(origin, leg.destination, apiKey);
       return { id: leg.id, label: leg.label, ...drive };
     } catch (err) {
-      console.error(`Commute leg "${leg.id}" failed:`, err instanceof Error ? err.message : err);
+      lastError = err instanceof Error ? err.message : String(err);
+      console.error(`Commute leg "${leg.id}" failed:`, lastError);
       return { id: leg.id, label: leg.label, seconds: null, trafficDelaySeconds: null };
     }
   }));
@@ -194,6 +207,10 @@ router.get("/api/commute/all", async (_req, res) => {
   if (worthCaching(results)) {
     allCache = payload;
     allCacheAt = now;
+    reportSuccess("commute");
+  } else if (legs.length) {
+    // Not the message itself: a geocode error quotes the address, and health is readable on the LAN.
+    reportFailure("commute", /HTTP \d+/.exec(lastError ?? "")?.[0] ?? "no drive times");
   }
   res.json(payload);
 });

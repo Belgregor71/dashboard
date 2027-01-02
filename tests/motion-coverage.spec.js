@@ -334,6 +334,22 @@ test.describe("health contract", () => {
   });
 });
 
+/* The warnings sensor's stamp moves only when the list changes, so a quiet day read as a dead feed. */
+test("a quiet warnings list is healthy while the Bureau's other sensors are fresh", () => {
+  const now = Date.parse("2027-01-02T01:30:00Z");
+  const HOUR = 3_600_000;
+  const bureau = (iso) => ({ attributes: { response_timestamp: iso, attribution: "Data provided by the Australian Bureau of Meteorology" } });
+  const quiet = { state: "1", ...bureau("2027-01-01T11:13:17Z") };
+  const level = (...others) => bomFeedLevel(quiet, HOUR, now, [quiet, ...others]).level;
+  expect(level(bureau("2027-01-02T11:28:20+10:00"))).toBe("ok");
+  expect(level(bureau("2027-01-01T11:00:00Z"))).toBe("error");
+  // Someone else's fresh stamp is not the Bureau answering.
+  expect(level({ attributes: { response_timestamp: "2027-01-02T01:29:00Z", attribution: "Another service" } })).toBe("error");
+  // The warnings sensor itself gone is a fault, however fresh the rest are.
+  const gone = { state: "unavailable", last_changed: "2027-01-01T20:00:00Z", attributes: {} };
+  expect(bomFeedLevel(gone, HOUR, now, [gone, bureau("2027-01-02T01:29:00Z")]).level).toBe("error");
+});
+
 /* The Bureau's feed died on 9 Dec 2026 while its sensor held "0 warnings" for 15 days. */
 test("a Bureau feed that stopped answering is an error, however calm its last answer was", () => {
   const now = Date.parse("2026-12-24T07:00:00Z");

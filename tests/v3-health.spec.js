@@ -240,12 +240,13 @@ test.describe("the status readout", () => {
     const nine = ["ha", "wan", "motion", "motionCoverage", "weather", "calendar", "cameras", "ai", "tts"].map((id) => feed(id, "ok"));
     let bom = { id: "bom", label: "Weather warnings", level: "ok", detail: null };
     const vision = { id: "vision", label: "Photo check", level: "ok", detail: null };
-    await bootV3(page, { health: { ...HEALTHY, feeds: [...nine, bom, vision] } });
+    await bootV3(page, { health: { ...HEALTHY, feeds: [...nine, bom, vision, feed("commute", "ok")] } });
     const well = await showStatus(page);
     expect(well.rows).toBe(10);
     expect(well.text).toContain("g11");
     expect(well.text).not.toContain("Weather warnings");
     expect(well.text).not.toContain("Photo check");
+    expect(well.text).not.toContain("commute");
 
     bom = { ...bom, level: "error", detail: "no update for 361h 0m" };
     await page.route("**/api/system/health", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...HEALTHY, overall: "error", feeds: [bom, ...nine] }) }));

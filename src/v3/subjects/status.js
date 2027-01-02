@@ -167,7 +167,7 @@ export async function showStatus() {
   node.appendChild(title("The house"));
 
   // These feeds are a row only when they are late: ten rows is all the panel holds (MAX_ROWS).
-  const rows = health.feeds.filter((feed) => !["bom", "vision"].includes(feed.id) || feed.level !== "ok").map((feed) => ({
+  const rows = health.feeds.filter((feed) => !["bom", "vision", "commute"].includes(feed.id) || feed.level !== "ok").map((feed) => ({
     lead: String(feed.label ?? feed.id ?? ""),
     text: feedLine(feed),
     level: feed.level === "ok" ? null : feed.level

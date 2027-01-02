@@ -41,7 +41,8 @@ const FEEDS = {
   cameras: { label: "Camera snapshots", kind: "on-demand", failThreshold: 3 },
   ai: { label: "AI briefings", kind: "on-demand", failThreshold: 2 },
   tts: { label: "Text-to-speech", kind: "on-demand", failThreshold: 2 },
-  vision: { label: "Photo check", kind: "on-demand", failThreshold: 3 }
+  vision: { label: "Photo check", kind: "on-demand", failThreshold: 3 },
+  commute: { label: "Commute times", kind: "on-demand", failThreshold: 3 }
 };
 
 // Matches the eufy binary sensors the frontend popups key off — any one of
@@ -118,13 +119,19 @@ export function stateFeedLevel(entity, entityId = "sensor") {
 }
 
 /**
- * How old the Bureau's answer is: `response_timestamp` is stamped on every good fetch, and an
- * unavailable sensor (which has none) is aged from when it went. A house without the
- * integration has nothing to report. Pure; exported for the spec.
+ * How old the Bureau's answer is. The warnings sensor's own `response_timestamp` moves only when
+ * the warning list changes (29 of 29 moves, 24 Dec 2026 - 2 Jan 2027), so a quiet list looked dead.
+ * The newest stamp on ANY Bureau sensor says whether the integration is still answering. An
+ * unavailable warnings sensor is aged from when it went, whatever the others say. A house without
+ * the integration has nothing to report. Pure; exported for the spec.
  */
-export function bomFeedLevel(entity, staleMs, now = Date.now()) {
+export function bomFeedLevel(entity, staleMs, now = Date.now(), states = []) {
   if (!entity) return { level: "ok", detail: null };
-  const at = Date.parse(entity.attributes?.response_timestamp ?? entity.last_changed ?? "");
+  const own = entity.attributes?.response_timestamp;
+  const stamps = own
+    ? [own, ...states.filter((s) => /Bureau of Meteorology/.test(s?.attributes?.attribution ?? "")).map((s) => s.attributes.response_timestamp)]
+    : [entity.last_changed];
+  const at = Math.max(...stamps.map((s) => Date.parse(s ?? "")).filter(Number.isFinite));
   if (!Number.isFinite(at)) return { level: "warn", detail: "no time on the last update" };
   const age = now - at;
   if (age <= staleMs) return { level: "ok", detail: null };
@@ -217,7 +224,7 @@ function evaluateFeed(id) {
 
   if (config.kind === "bom") {
     if (!haManager) return { level: "ok", detail: "HA disabled" };
-    return bomFeedLevel(haManager.getState(config.entity), config.staleMs, now);
+    return bomFeedLevel(haManager.getState(config.entity), config.staleMs, now, haManager.getStates());
   }
 
   if (config.kind === "heartbeat") {
